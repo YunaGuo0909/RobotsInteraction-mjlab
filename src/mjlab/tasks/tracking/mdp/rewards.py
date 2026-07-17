@@ -223,6 +223,33 @@ def foot_contact_phase_match(
   return agree
 
 
+def motion_pelvis_height_error_exp(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  std: float,
+  pelvis_body_name: str = "pelvis",
+) -> torch.Tensor:
+  """Track the pelvis WORLD HEIGHT (posture backbone) with a sharp exp kernel.
+
+  v12 anti-crouch term. The per-body ``body_pos`` reward mixes all tracked bodies
+  and lets the policy buy stability by lowering the pelvis + bending knees while
+  its xy body positions stay on-reference. This term makes crouching directly
+  expensive: an exp kernel on the squared pelvis-height error with a small ``std``
+  (~0.05 m) so a few centimeters of pelvis sag already costs meaningful reward.
+
+  Pelvis z is read from ``robot_body_pos_w`` (sim) and ``body_pos_w`` (reference),
+  both indexed in ``cfg.body_names`` order and both including the shared env origin
+  (z = 0), so the absolute-height comparison is valid (same convention as
+  :func:`foot_contact_phase_match`).
+  """
+  command = cast(MotionCommand, env.command_manager.get_term(command_name))
+  idx = command.cfg.body_names.index(pelvis_body_name)
+  sim_z = command.robot_body_pos_w[:, idx, 2]
+  ref_z = command.body_pos_w[:, idx, 2]
+  error = torch.square(sim_z - ref_z)
+  return torch.exp(-error / std**2)
+
+
 def self_collision_cost(
   env: ManagerBasedRlEnv,
   sensor_name: str,

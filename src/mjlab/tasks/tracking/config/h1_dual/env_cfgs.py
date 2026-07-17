@@ -111,6 +111,23 @@ _LOWER_BODY_NAMES = (
   "left_ankle_link",
   "right_ankle_link",
 )
+# v12 anti-crouch: for the POSITION and ORIENTATION body-tracking terms only, the
+# PELVIS is promoted from the relaxed LOWER group into the STRICT UPPER group.
+# Pelvis height/orientation is the posture backbone -- crouching (bent knees, wide
+# stance, lowered/tilted pelvis) directly violates pelvis-z / pelvis-ori tracking,
+# so making the pelvis strict for pos+ori removes the "buy stability by crouching"
+# optimum WITHOUT constraining the hips/knees/ankles (they stay in _LOWER_POSE and
+# keep their balance freedom). The velocity split (lin/ang vel) is UNCHANGED and
+# still uses _UPPER_BODY_NAMES / _LOWER_BODY_NAMES (pelvis in lower).
+_UPPER_POSE_BODY_NAMES = ("pelvis",) + _UPPER_BODY_NAMES
+_LOWER_POSE_BODY_NAMES = (
+  "left_hip_roll_link",
+  "right_hip_roll_link",
+  "left_knee_link",
+  "right_knee_link",
+  "left_ankle_link",
+  "right_ankle_link",
+)
 # Upper-body actuated joints (torso + both shoulders pitch/roll/yaw + both
 # elbows = 9). The v5 tracking-quality termination is restricted to these so the
 # legs may deviate to balance without dying.
@@ -130,6 +147,11 @@ _UPPER_JOINT_NAMES = (
 # the total tracking-reward mass is preserved to within ~5% (see X1 report).
 _UPPER_W, _UPPER_STD = 1.5 / 2.0, 0.8
 _LOWER_W, _LOWER_STD = 0.6 / 2.0, 1.3
+# v12 upper-body crispness: the POSITION term's UPPER share is bumped one more
+# notch (display weight 1.5 -> 2.0, i.e. per-half 2.0/2.0 = 1.0) and its UPPER
+# kernel tightened another 10% (0.8 -> 0.72). Applied to motion_body_pos only;
+# the other split terms (ori/lin_vel/ang_vel) keep _UPPER_W/_UPPER_STD.
+_UPPER_POS_W, _UPPER_POS_STD = 2.0 / 2.0, 0.8 * 0.9
 
 # v9 X2 virtual-root-assist curriculum (TRAIN only).
 _ASSIST_FRAC = 0.30
@@ -321,17 +343,27 @@ def _split_body_term(
   func,
   base_weight: float,
   base_std: float,
+  upper_names: tuple[str, ...] = _UPPER_BODY_NAMES,
+  lower_names: tuple[str, ...] = _LOWER_BODY_NAMES,
+  upper_w: float = _UPPER_W,
+  upper_std: float = _UPPER_STD,
 ) -> dict[str, RewardTermCfg]:
-  """UPPER/LOWER split of one per-body exp-kernel tracking term (v9 X1)."""
+  """UPPER/LOWER split of one per-body exp-kernel tracking term (v9 X1).
+
+  ``upper_names`` / ``lower_names`` select which tracked bodies fall in each half
+  (v12 promotes the pelvis into the upper half for the pos/ori terms). ``upper_w``
+  / ``upper_std`` override the upper-half weight / sigma multipliers (v12 bumps
+  the position term's upper share). The lower half always uses _LOWER_W/_LOWER_STD.
+  """
   p = command_name
   return {
     f"{base_name}_upper_{p}": RewardTermCfg(
       func=func,
-      weight=_UPPER_W * base_weight,
+      weight=upper_w * base_weight,
       params={
         "command_name": p,
-        "std": _UPPER_STD * base_std,
-        "body_names": _UPPER_BODY_NAMES,
+        "std": upper_std * base_std,
+        "body_names": upper_names,
       },
     ),
     f"{base_name}_lower_{p}": RewardTermCfg(
@@ -340,7 +372,7 @@ def _split_body_term(
       params={
         "command_name": p,
         "std": _LOWER_STD * base_std,
-        "body_names": _LOWER_BODY_NAMES,
+        "body_names": lower_names,
       },
     ),
   }
@@ -367,12 +399,18 @@ def _reward_terms(command_name: str, entity: str) -> dict[str, RewardTermCfg]:
     # LOWER gets 0.6x the per-half weight + a 30% looser kernel (legs may deviate
     # to balance). Total mass preserved to ~5% (see X1 report). The v5 body_pos
     # weight of 2.0 (primary posture lever) is carried by the base weight below.
+    # v12: pelvis promoted into the strict UPPER half for pos+ori (pose lists),
+    # and the POSITION term's upper share bumped (weight 2.0/2.0, sigma x0.9).
     **_split_body_term(
       p,
       "motion_body_pos",
       mdp.motion_relative_body_position_error_exp,
       base_weight=2.0,
       base_std=0.3,
+      upper_names=_UPPER_POSE_BODY_NAMES,
+      lower_names=_LOWER_POSE_BODY_NAMES,
+      upper_w=_UPPER_POS_W,
+      upper_std=_UPPER_POS_STD,
     ),
     **_split_body_term(
       p,
@@ -380,6 +418,16 @@ def _reward_terms(command_name: str, entity: str) -> dict[str, RewardTermCfg]:
       mdp.motion_relative_body_orientation_error_exp,
       base_weight=1.0,
       base_std=0.4,
+      upper_names=_UPPER_POSE_BODY_NAMES,
+      lower_names=_LOWER_POSE_BODY_NAMES,
+    ),
+    # v12 anti-crouch: explicit sharp pelvis-height tracking (std 0.05 m, weight
+    # 1.0 per agent) so lowering the pelvis to crouch is expensive even when the
+    # xy body positions stay on-reference.
+    f"motion_pelvis_height_{p}": RewardTermCfg(
+      func=mdp.motion_pelvis_height_error_exp,
+      weight=1.0,
+      params={"command_name": p, "std": 0.05},
     ),
     **_split_body_term(
       p,
