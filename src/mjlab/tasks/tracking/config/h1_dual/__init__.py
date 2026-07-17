@@ -43,6 +43,7 @@ _MUJOCO_ROOT = _REPO_ROOT.parent  # .../MUJOCO
 _DUAL_NPZ_DIR = _MUJOCO_ROOT / "mjlab_motions" / "dual_npz"
 _CLOSEDLOOP = _MUJOCO_ROOT / "robot_project" / "dyadic" / "closedloop"
 _TRAIN_SET_FINETUNE = _CLOSEDLOOP / "train_set_finetune.json"
+_TRAIN_SET_V13 = _CLOSEDLOOP / "train_set_v13_candidates.json"
 _TRAIN_SET_V10B = _CLOSEDLOOP / "train_set_v10b.json"
 _TRAIN_SET_V7 = _CLOSEDLOOP / "train_set_v7.json"
 _TRAIN_SET_V6 = _CLOSEDLOOP / "train_set_v6.json"
@@ -73,6 +74,7 @@ def _multi_clip_lists():
       p
       for p in (
         _TRAIN_SET_FINETUNE,
+        _TRAIN_SET_V13,
         _TRAIN_SET_V10B,
         _TRAIN_SET_V7,
         _TRAIN_SET_V6,
