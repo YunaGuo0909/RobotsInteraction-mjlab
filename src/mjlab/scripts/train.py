@@ -79,8 +79,12 @@ def run_train(task_id: str, cfg: TrainConfig, log_dir: Path) -> None:
     motion_cmd = cfg.env.commands["motion"]
     assert isinstance(motion_cmd, MotionCommandCfg)
 
+    # Multi-clip tracker (A3b): clips are baked into the cfg's motion_files list,
+    # not a single motion_file. Skip the single-file / registry requirement.
+    if getattr(motion_cmd, "motion_files", ()):
+      print(f"[INFO] Multi-clip tracking: {len(motion_cmd.motion_files)} clips")
     # Check if motion_file is already set (e.g., via CLI --env.commands.motion.motion-file).
-    if motion_cmd.motion_file and Path(motion_cmd.motion_file).exists():
+    elif motion_cmd.motion_file and Path(motion_cmd.motion_file).exists():
       print(f"[INFO] Using local motion file: {motion_cmd.motion_file}")
     elif cfg.registry_name:
       # Download from WandB registry.

@@ -17,3 +17,6 @@ benchmark_results/
 # Documentation outputs.
 **/_build/*
 **/generated/*
+
+# local render/data caches - never commit
+mjlab_motions/

@@ -305,35 +305,54 @@ def run_sim(
         ):
           log[k] = np.stack(log[k], axis=0)
 
-        print("Saving to /tmp/motion.npz...")
-        np.savez("/tmp/motion.npz", **log)
+        # Local-first behavior: if output_name looks like a local .npz path,
+        # save directly there and skip the WandB upload. Otherwise fall back
+        # to the original /tmp + WandB-registry flow.
+        if output_name.endswith(".npz"):
+          from pathlib import Path as _Path
 
-        print("Uploading to Weights & Biases...")
-        import wandb
+          out_path = _Path(output_name)
+          out_path.parent.mkdir(parents=True, exist_ok=True)
+          print(f"Saving to {out_path} (local, no WandB)...")
+          np.savez(str(out_path), **log)
+          print(f"[INFO]: Motion saved locally: {out_path}")
 
-        COLLECTION = output_name
-        run = wandb.init(project="csv_to_npz", name=COLLECTION)
-        print(f"[INFO]: Logging motion to wandb: {COLLECTION}")
-        REGISTRY = "motions"
-        logged_artifact = run.log_artifact(
-          artifact_or_path="/tmp/motion.npz", name=COLLECTION, type=REGISTRY
-        )
-        run.link_artifact(
-          artifact=logged_artifact,
-          target_path=f"wandb-registry-{REGISTRY}/{COLLECTION}",
-        )
-        print(f"[INFO]: Motion saved to wandb registry: {REGISTRY}/{COLLECTION}")
+          if render:
+            import mediapy as media
 
-        if render:
-          import mediapy as media
+            vid_path = out_path.with_suffix(".mp4")
+            print(f"Creating video {vid_path}...")
+            media.write_video(str(vid_path), frames, fps=output_fps)
+        else:
+          print("Saving to /tmp/motion.npz...")
+          np.savez("/tmp/motion.npz", **log)
 
-          print("Creating video...")
-          media.write_video("./motion.mp4", frames, fps=output_fps)
+          print("Uploading to Weights & Biases...")
+          import wandb
 
-          print("Logging video to wandb...")
-          wandb.log({"motion_video": wandb.Video("./motion.mp4", format="mp4")})
+          COLLECTION = output_name
+          run = wandb.init(project="csv_to_npz", name=COLLECTION)
+          print(f"[INFO]: Logging motion to wandb: {COLLECTION}")
+          REGISTRY = "motions"
+          logged_artifact = run.log_artifact(
+            artifact_or_path="/tmp/motion.npz", name=COLLECTION, type=REGISTRY
+          )
+          run.link_artifact(
+            artifact=logged_artifact,
+            target_path=f"wandb-registry-{REGISTRY}/{COLLECTION}",
+          )
+          print(f"[INFO]: Motion saved to wandb registry: {REGISTRY}/{COLLECTION}")
 
-        wandb.finish()
+          if render:
+            import mediapy as media
+
+            print("Creating video...")
+            media.write_video("./motion.mp4", frames, fps=output_fps)
+
+            print("Logging video to wandb...")
+            wandb.log({"motion_video": wandb.Video("./motion.mp4", format="mp4")})
+
+          wandb.finish()
 
 
 def main(

@@ -171,6 +171,29 @@ class MotionCommand(CommandTerm):
   def anchor_ang_vel_w(self) -> torch.Tensor:
     return self.motion.body_ang_vel_w[self.time_steps, self.motion_anchor_body_index]
 
+  # --- Look-ahead reference accessors (clamped at clip end). ---
+  def future_time_steps(self, steps: int) -> torch.Tensor:
+    """time_steps + ``steps``, clamped to the last valid frame of the clip."""
+    return torch.clamp(
+      self.time_steps + steps, max=self.motion.time_step_total - 1
+    )
+
+  def future_joint_pos(self, steps: int) -> torch.Tensor:
+    return self.motion.joint_pos[self.future_time_steps(steps)]
+
+  def future_anchor_pos_w(self, steps: int) -> torch.Tensor:
+    return (
+      self.motion.body_pos_w[
+        self.future_time_steps(steps), self.motion_anchor_body_index
+      ]
+      + self._env.scene.env_origins
+    )
+
+  def future_anchor_quat_w(self, steps: int) -> torch.Tensor:
+    return self.motion.body_quat_w[
+      self.future_time_steps(steps), self.motion_anchor_body_index
+    ]
+
   @property
   def robot_joint_pos(self) -> torch.Tensor:
     return self.robot.data.joint_pos
