@@ -80,6 +80,13 @@ _INTERACTION_PAIRS = (
 # control, +5 steps = +0.1 s and +15 steps = +0.3 s. Indices clamp at clip end.
 _LOOKAHEAD_STEPS = (5, 15)
 
+# TWIST teacher-student (Ze et al.): the PRIVILEGED teacher gets a longer future
+# reference window than the deployable student. On top of the student's two
+# offsets (+0.1 s, +0.3 s) it also sees +0.6 s (30 steps) and +1.0 s (50 steps)
+# at 50 Hz control => 4 future points total, for both agents. The extra horizon
+# is privileged information the student must learn to act without.
+_TEACHER_LOOKAHEAD_STEPS = (5, 15, 30, 50)
+
 # v8 W1 partner-aware obs: hand proxies (H1 arm chain ends at the elbow).
 _PARTNER_HAND_BODIES = ("left_elbow_link", "right_elbow_link")
 
@@ -184,16 +191,21 @@ def _partner_terms(command_name: str, corrupt: bool) -> dict[str, ObservationTer
   }
 
 
-def _lookahead_terms(command_name: str, corrupt: bool) -> dict[str, ObservationTermCfg]:
+def _lookahead_terms(
+  command_name: str,
+  corrupt: bool,
+  steps: tuple[int, ...] = _LOOKAHEAD_STEPS,
+) -> dict[str, ObservationTermCfg]:
   """Future ref joint pos + anchor pose (in current robot frame) per offset.
 
   Mirrors the current-frame command / anchor terms. Anchor terms carry the same
   corruption noise as their present-frame counterparts on the actor; the critic
   (corrupt=False) sees them clean. Future joint pos is noise-free, like the
-  present-frame ``command`` term.
+  present-frame ``command`` term. ``steps`` selects the look-ahead offsets
+  (default = the student window; the TWIST teacher passes a longer window).
   """
   terms: dict[str, ObservationTermCfg] = {}
-  for s in _LOOKAHEAD_STEPS:
+  for s in steps:
     terms[f"future_joint_pos_{s}"] = ObservationTermCfg(
       func=mdp.motion_future_joint_pos,
       params={"command_name": command_name, "steps": s},
@@ -255,7 +267,10 @@ def _actor_terms(command_name: str) -> dict[str, ObservationTermCfg]:
   }
 
 
-def _critic_terms(command_name: str) -> dict[str, ObservationTermCfg]:
+def _critic_terms(
+  command_name: str,
+  lookahead_steps: tuple[int, ...] = _LOOKAHEAD_STEPS,
+) -> dict[str, ObservationTermCfg]:
   return {
     "command": ObservationTermCfg(
       func=mdp.generated_commands, params={"command_name": command_name}
@@ -266,7 +281,7 @@ def _critic_terms(command_name: str) -> dict[str, ObservationTermCfg]:
     "motion_anchor_ori_b": ObservationTermCfg(
       func=mdp.motion_anchor_ori_b, params={"command_name": command_name}
     ),
-    **_lookahead_terms(command_name, corrupt=False),
+    **_lookahead_terms(command_name, corrupt=False, steps=lookahead_steps),
     **_partner_terms(command_name, corrupt=False),
     "body_pos": ObservationTermCfg(
       func=mdp.robot_body_pos_b, params={"command_name": command_name}
@@ -772,5 +787,81 @@ def unitree_h1_dual_multi_flat_tracking_env_cfg(
   cfg.commands = {
     "motion": _multi_motion_command("robot", motion_files_a, True, play),
     "motion_b": _multi_motion_command("robot_b", motion_files_b, False, play),
+  }
+  return cfg
+
+
+# ---- TWIST teacher-student (Ze et al.) ----
+
+
+def _teacher_obs_terms() -> dict[str, ObservationTermCfg]:
+  """Privileged teacher obs, concatenated across both agents (agent A then B).
+
+  = the clean critic obs set (full-body ``body_pos``/``body_ori`` privileged
+  state, no observation noise) PLUS the extended ``_TEACHER_LOOKAHEAD_STEPS``
+  future-reference window (4 future points/agent vs the student's 2).
+  """
+  terms: dict[str, ObservationTermCfg] = {}
+  for p in ("motion", "motion_b"):
+    for k, v in _critic_terms(p, lookahead_steps=_TEACHER_LOOKAHEAD_STEPS).items():
+      terms[f"{k}_{p}"] = v
+  return terms
+
+
+def unitree_h1_dual_multi_teacher_flat_tracking_env_cfg(
+  motion_files_a: tuple[str, ...] = (),
+  motion_files_b: tuple[str, ...] = (),
+  play: bool = False,
+) -> ManagerBasedRlEnvCfg:
+  """TWIST teacher variant of the multi-clip dual tracker.
+
+  Identical scene / action / command / reward / termination / DR recipe to
+  :func:`unitree_h1_dual_multi_flat_tracking_env_cfg` EXCEPT the actor is
+  PRIVILEGED: it sees the clean critic obs set plus the extended
+  (+0.6 s, +1.0 s) future-reference window for both agents. Critic == actor
+  (both privileged). Trains with plain PPO; its checkpoint is the distillation
+  teacher. The deployable student task is untouched.
+  """
+  cfg = unitree_h1_dual_multi_flat_tracking_env_cfg(
+    motion_files_a, motion_files_b, play=play
+  )
+  cfg.observations = {
+    "actor": ObservationGroupCfg(
+      terms=_teacher_obs_terms(), concatenate_terms=True, enable_corruption=False
+    ),
+    "critic": ObservationGroupCfg(
+      terms=_teacher_obs_terms(), concatenate_terms=True, enable_corruption=False
+    ),
+  }
+  return cfg
+
+
+def unitree_h1_dual_multi_distill_flat_tracking_env_cfg(
+  motion_files_a: tuple[str, ...] = (),
+  motion_files_b: tuple[str, ...] = (),
+  play: bool = False,
+) -> ManagerBasedRlEnvCfg:
+  """Distillation env: BOTH obs sets live in ONE env (rsl_rl Distillation reads a
+  student and a teacher group from the same env observation dict).
+
+  - ``actor`` group  = the v10 deployable student obs (368-dim, training
+    corruption ON) -- IDENTICAL to
+    :func:`unitree_h1_dual_multi_flat_tracking_env_cfg`, so a distilled student
+    is drop-in deployable in the existing pipeline.
+  - ``teacher`` group = the privileged teacher obs (clean, extended window).
+
+  The critic group is dropped (distillation has no value function). Rewards /
+  terminations / DR are still active (they drive the rollout the student clones
+  the teacher on) but PPO's advantage machinery is unused.
+  """
+  cfg = unitree_h1_dual_multi_flat_tracking_env_cfg(
+    motion_files_a, motion_files_b, play=play
+  )
+  student_group = cfg.observations["actor"]  # v10 student obs, verbatim.
+  cfg.observations = {
+    "actor": student_group,
+    "teacher": ObservationGroupCfg(
+      terms=_teacher_obs_terms(), concatenate_terms=True, enable_corruption=False
+    ),
   }
   return cfg

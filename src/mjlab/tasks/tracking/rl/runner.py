@@ -120,3 +120,52 @@ class MotionTrackingOnPolicyRunner(MjlabOnPolicyRunner):
           self.registry_name = None
     except Exception as e:
       print(f"[WARN] ONNX export failed (training continues): {e}")
+
+
+class MotionTrackingDistillationRunner(MotionTrackingOnPolicyRunner):
+  """TWIST teacher-student distillation runner for the dual-H1 tracker.
+
+  Reuses the motion-tracking runner (mjlab checkpoint save/load + ONNX motion
+  export of the STUDENT policy, which ``Distillation.get_policy`` returns) but:
+
+  1. Strips ``None`` optional model configs for the ``student`` / ``teacher``
+     keys (``MjlabOnPolicyRunner`` only does this for ``actor`` / ``critic``), so
+     ``MLPModel`` isn't handed ``cnn_cfg=None`` / ``rnn_type=None``.
+  2. Guards ``learn`` on the teacher checkpoint actually being loaded (mirrors
+     rsl_rl's ``DistillationRunner``): pass ``--agent.resume`` +
+     the teacher run/checkpoint so the teacher weights load before training.
+
+  The algorithm itself (``rsl_rl.algorithms.Distillation``) is selected by
+  ``algorithm.class_name == "Distillation"`` in the runner cfg; the base
+  ``OnPolicyRunner.__init__`` dispatches to ``Distillation.construct_algorithm``.
+  """
+
+  def __init__(
+    self,
+    env: VecEnv,
+    train_cfg: dict,
+    log_dir: str | None = None,
+    device: str = "cpu",
+    registry_name: str | None = None,
+  ):
+    for key in ("student", "teacher"):
+      if key in train_cfg:
+        for opt in ("cnn_cfg", "distribution_cfg"):
+          if train_cfg[key].get(opt) is None:
+            train_cfg[key].pop(opt, None)
+        if train_cfg[key].get("rnn_type") is None:
+          for opt in ("rnn_type", "rnn_hidden_dim", "rnn_num_layers"):
+            train_cfg[key].pop(opt, None)
+    super().__init__(env, train_cfg, log_dir, device, registry_name)
+
+  def learn(
+    self, num_learning_iterations: int, init_at_random_ep_len: bool = False
+  ) -> None:
+    if not getattr(self.alg, "teacher_loaded", False):
+      raise ValueError(
+        "Teacher model parameters not loaded. Distillation needs a teacher "
+        "checkpoint: launch with --agent.resume=True and point "
+        "--agent.load_run / --agent.load_checkpoint (or --wandb-run-path) at a "
+        "trained '...-Dual-Multi-Teacher' PPO run."
+      )
+    super().learn(num_learning_iterations, init_at_random_ep_len)

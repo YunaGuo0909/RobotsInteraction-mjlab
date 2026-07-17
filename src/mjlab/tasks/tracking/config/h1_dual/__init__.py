@@ -2,13 +2,22 @@ import json
 from pathlib import Path
 
 from mjlab.tasks.registry import register_mjlab_task
-from mjlab.tasks.tracking.rl import MotionTrackingOnPolicyRunner
+from mjlab.tasks.tracking.rl import (
+  MotionTrackingDistillationRunner,
+  MotionTrackingOnPolicyRunner,
+)
 
 from .env_cfgs import (
   unitree_h1_dual_flat_tracking_env_cfg,
+  unitree_h1_dual_multi_distill_flat_tracking_env_cfg,
   unitree_h1_dual_multi_flat_tracking_env_cfg,
+  unitree_h1_dual_multi_teacher_flat_tracking_env_cfg,
 )
-from .rl_cfg import unitree_h1_dual_tracking_ppo_runner_cfg
+from .rl_cfg import (
+  unitree_h1_dual_distill_runner_cfg,
+  unitree_h1_dual_teacher_ppo_runner_cfg,
+  unitree_h1_dual_tracking_ppo_runner_cfg,
+)
 
 register_mjlab_task(
   task_id="Mjlab-Tracking-Flat-Unitree-H1-Dual",
@@ -33,6 +42,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[6]  # .../MUJOCO/mjlab
 _MUJOCO_ROOT = _REPO_ROOT.parent  # .../MUJOCO
 _DUAL_NPZ_DIR = _MUJOCO_ROOT / "mjlab_motions" / "dual_npz"
 _CLOSEDLOOP = _MUJOCO_ROOT / "robot_project" / "dyadic" / "closedloop"
+_TRAIN_SET_FINETUNE = _CLOSEDLOOP / "train_set_finetune.json"
 _TRAIN_SET_V10B = _CLOSEDLOOP / "train_set_v10b.json"
 _TRAIN_SET_V7 = _CLOSEDLOOP / "train_set_v7.json"
 _TRAIN_SET_V6 = _CLOSEDLOOP / "train_set_v6.json"
@@ -61,7 +71,15 @@ def _multi_clip_lists():
   src = next(
     (
       p
-      for p in (_TRAIN_SET_V10B, _TRAIN_SET_V7, _TRAIN_SET_V6, _TRAIN_SET_V5, _TRAIN_SET_V3, _SCENARIO_JSON)
+      for p in (
+        _TRAIN_SET_FINETUNE,
+        _TRAIN_SET_V10B,
+        _TRAIN_SET_V7,
+        _TRAIN_SET_V6,
+        _TRAIN_SET_V5,
+        _TRAIN_SET_V3,
+        _SCENARIO_JSON,
+      )
       if p.exists()
     ),
     _SCENARIO_JSON,
@@ -88,4 +106,32 @@ register_mjlab_task(
   play_env_cfg=unitree_h1_dual_multi_flat_tracking_env_cfg(_MC_A, _MC_B, play=True),
   rl_cfg=unitree_h1_dual_tracking_ppo_runner_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
+)
+
+
+# ---- TWIST teacher-student (Ze et al.) ----
+# Teacher: SAME multi-clip dual task, but the actor is PRIVILEGED (clean critic
+# obs + extended future-reference window for both agents). Trained by PPO; its
+# checkpoint is the distillation teacher. Student task above is untouched.
+register_mjlab_task(
+  task_id="Mjlab-Tracking-Flat-Unitree-H1-Dual-Multi-Teacher",
+  env_cfg=unitree_h1_dual_multi_teacher_flat_tracking_env_cfg(_MC_A, _MC_B, play=False),
+  play_env_cfg=unitree_h1_dual_multi_teacher_flat_tracking_env_cfg(
+    _MC_A, _MC_B, play=True
+  ),
+  rl_cfg=unitree_h1_dual_teacher_ppo_runner_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
+
+# Distillation: ONE env exposes both the deployable student obs ('actor' group,
+# v10 368-dim) and the privileged teacher obs ('teacher' group). rsl_rl's
+# Distillation behavior-clones the teacher checkpoint into the student.
+register_mjlab_task(
+  task_id="Mjlab-Tracking-Flat-Unitree-H1-Dual-Multi-Distill",
+  env_cfg=unitree_h1_dual_multi_distill_flat_tracking_env_cfg(_MC_A, _MC_B, play=False),
+  play_env_cfg=unitree_h1_dual_multi_distill_flat_tracking_env_cfg(
+    _MC_A, _MC_B, play=True
+  ),
+  rl_cfg=unitree_h1_dual_distill_runner_cfg(),
+  runner_cls=MotionTrackingDistillationRunner,
 )
