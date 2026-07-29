@@ -11,10 +11,12 @@ from .env_cfgs import (
   unitree_h1_dual_flat_tracking_env_cfg,
   unitree_h1_dual_multi_distill_flat_tracking_env_cfg,
   unitree_h1_dual_multi_flat_tracking_env_cfg,
+  unitree_h1_dual_multi_noise_flat_tracking_env_cfg,
   unitree_h1_dual_multi_teacher_flat_tracking_env_cfg,
 )
 from .rl_cfg import (
   unitree_h1_dual_distill_runner_cfg,
+  unitree_h1_dual_noise_tracking_ppo_runner_cfg,
   unitree_h1_dual_teacher_ppo_runner_cfg,
   unitree_h1_dual_tracking_ppo_runner_cfg,
 )
@@ -43,6 +45,7 @@ _MUJOCO_ROOT = _REPO_ROOT.parent  # .../MUJOCO
 _DUAL_NPZ_DIR = _MUJOCO_ROOT / "mjlab_motions" / "dual_npz"
 _CLOSEDLOOP = _MUJOCO_ROOT / "robot_project" / "dyadic" / "closedloop"
 _TRAIN_SET_FINETUNE = _CLOSEDLOOP / "train_set_finetune.json"
+_TRAIN_SET_V16 = _CLOSEDLOOP / "train_set_v16_candidates.json"
 _TRAIN_SET_V13 = _CLOSEDLOOP / "train_set_v13_candidates.json"
 _TRAIN_SET_V10B = _CLOSEDLOOP / "train_set_v10b.json"
 _TRAIN_SET_V7 = _CLOSEDLOOP / "train_set_v7.json"
@@ -74,6 +77,7 @@ def _multi_clip_lists():
       p
       for p in (
         _TRAIN_SET_FINETUNE,
+        _TRAIN_SET_V16,
         _TRAIN_SET_V13,
         _TRAIN_SET_V10B,
         _TRAIN_SET_V7,
@@ -107,6 +111,23 @@ register_mjlab_task(
   env_cfg=unitree_h1_dual_multi_flat_tracking_env_cfg(_MC_A, _MC_B, play=False),
   play_env_cfg=unitree_h1_dual_multi_flat_tracking_env_cfg(_MC_A, _MC_B, play=True),
   rl_cfg=unitree_h1_dual_tracking_ppo_runner_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
+
+
+# ---- v18-A noise-robust cerebellum (reference-noise injection) ----
+# SAME 300-clip v16 library + SAME PPO recipe as the plain -Dual-Multi task; the
+# only change is brain-like reference-noise injection during training (play/eval
+# clean). Registered as a separate task so the v16 tracker + its task stay
+# reproducible and the old-vs-new robustness eval can load both checkpoints into
+# the identical (clean) play env.
+register_mjlab_task(
+  task_id="Mjlab-Tracking-Flat-Unitree-H1-Dual-Multi-Noise",
+  env_cfg=unitree_h1_dual_multi_noise_flat_tracking_env_cfg(_MC_A, _MC_B, play=False),
+  play_env_cfg=unitree_h1_dual_multi_noise_flat_tracking_env_cfg(
+    _MC_A, _MC_B, play=True
+  ),
+  rl_cfg=unitree_h1_dual_noise_tracking_ppo_runner_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
 

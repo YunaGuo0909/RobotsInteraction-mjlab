@@ -24,6 +24,17 @@ def unitree_h1_dual_tracking_ppo_runner_cfg():
   return cfg
 
 
+def unitree_h1_dual_noise_tracking_ppo_runner_cfg():
+  """PPO runner config for the v18-A noise-robust cerebellum.
+
+  Identical PPO hyperparameters / MLP to the plain dual tracker; only the
+  experiment name differs so v18-A runs log to their own directory.
+  """
+  cfg = unitree_h1_dual_tracking_ppo_runner_cfg()
+  cfg.experiment_name = "h1_dual_tracking_noise"
+  return cfg
+
+
 def unitree_h1_dual_teacher_ppo_runner_cfg():
   """PPO runner config for the privileged TWIST teacher.
 

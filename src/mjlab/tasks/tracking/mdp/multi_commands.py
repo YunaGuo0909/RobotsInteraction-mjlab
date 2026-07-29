@@ -35,6 +35,7 @@ from mjlab.tasks.tracking.mdp.commands import (
   MotionCommand,
   MotionCommandCfg,
 )
+from mjlab.utils.lab_api.math import quat_from_euler_xyz, quat_mul
 
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv
@@ -72,9 +73,7 @@ class MultiMotionLoader:
       for a in arrs:
         t = a.shape[0]
         if t < self.max_len:
-          pad = a[-1:].repeat(
-            (self.max_len - t, *([1] * (a.ndim - 1)))
-          )
+          pad = a[-1:].repeat((self.max_len - t, *([1] * (a.ndim - 1))))
           a = torch.cat([a, pad], dim=0)
         out.append(a)
       return torch.stack(out, dim=0).to(device)
@@ -139,19 +138,102 @@ class MultiMotionCommand(MotionCommand):
     self.kernel = torch.ones(1, device=self.device)
 
     for k in (
-      "error_anchor_pos", "error_anchor_rot", "error_anchor_lin_vel",
-      "error_anchor_ang_vel", "error_body_pos", "error_body_rot",
-      "error_joint_pos", "error_joint_vel", "sampling_entropy",
-      "sampling_top1_prob", "sampling_top1_bin",
+      "error_anchor_pos",
+      "error_anchor_rot",
+      "error_anchor_lin_vel",
+      "error_anchor_ang_vel",
+      "error_body_pos",
+      "error_body_rot",
+      "error_joint_pos",
+      "error_joint_vel",
+      "sampling_entropy",
+      "sampling_top1_prob",
+      "sampling_top1_bin",
     ):
       self.metrics[k] = torch.zeros(self.num_envs, device=self.device)
 
     self._ghost_model = None
     self._ghost_color = np.array(cfg.viz.ghost_color, dtype=np.float32)
 
+    # --- v18-A reference-noise injection (brain-like, TRAINING only). -----------
+    # Perturb the reference the policy CONDITIONS on with noise matched to the
+    # measured VLA-brain residual spectrum (~0.7 rad/joint, temporally correlated:
+    # the brain emits a fresh action chunk every ~5 control steps, so the residual
+    # is PIECEWISE-CONSTANT per 5-step block, not white). Per episode we draw a
+    # noise SCALE in [0, 1] (uniform => the policy sees clean s~=0 AND fully-noisy
+    # s~=1: a built-in curriculum). See the accessor overrides for WHERE the noise
+    # enters (joint obs is obs-only; root pose enters obs+reward), and the module
+    # docstring / v18-A notes for the reasoning.
+    self._rn_enabled = bool(getattr(cfg, "ref_noise_enabled", False))
+    nj = self.motion.joint_pos.shape[-1]
+    z1 = lambda k: torch.zeros(self.num_envs, k, device=self.device)  # noqa: E731
+    self._rn_scale = torch.zeros(self.num_envs, device=self.device)  # per-episode
+    self._rn_joint = z1(nj)  # current smoothed joint offset (rad)
+    self._rn_joint_tgt = z1(nj)  # per-block joint target
+    self._rn_root_pos = z1(3)  # current smoothed root-pos offset (m)
+    self._rn_root_pos_tgt = z1(3)
+    self._rn_root_euler = z1(3)  # current smoothed root-ori offset (rad, xyz euler)
+    self._rn_root_euler_tgt = z1(3)
+    self._rn_step = 0  # global control-step counter for block refresh
+
+  # --- v18-A reference-noise helpers. -----------------------------------------
+  def _rn_draw_targets(self, env_ids: torch.Tensor) -> None:
+    """Draw fresh per-block, symmetric-uniform noise targets for ``env_ids``.
+
+    Amplitude scales with each env's per-episode ``_rn_scale`` in [0, 1] times the
+    configured maxima, so a block target is uniform in
+    ``[-scale*max, +scale*max]`` per component.
+    """
+    c = self.cfg
+    s = self._rn_scale[env_ids].unsqueeze(-1)
+    self._rn_joint_tgt[env_ids] = (
+      (torch.rand_like(self._rn_joint[env_ids]) * 2 - 1) * s * c.ref_noise_joint_scale
+    )
+    self._rn_root_pos_tgt[env_ids] = (
+      (torch.rand_like(self._rn_root_pos[env_ids]) * 2 - 1)
+      * s
+      * c.ref_noise_root_pos_scale
+    )
+    self._rn_root_euler_tgt[env_ids] = (
+      (torch.rand_like(self._rn_root_euler[env_ids]) * 2 - 1)
+      * s
+      * c.ref_noise_root_ori_scale
+    )
+
+  def set_fixed_noise(self, scale: float) -> None:
+    """Enable ref-noise at a FIXED per-episode scale on all envs (eval helper).
+
+    Used by the robustness eval to probe a checkpoint at a synthetic noise level
+    (0.3 / 0.5 / 0.7 rad) without the per-episode curriculum sampling. Immediately
+    seeds a block so the very first obs is already noisy.
+    """
+    self._rn_enabled = True
+    all_ids = torch.arange(self.num_envs, device=self.device)
+    self._rn_scale[:] = float(scale)
+    self._rn_draw_targets(all_ids)
+    self._rn_joint[:] = self._rn_joint_tgt
+    self._rn_root_pos[:] = self._rn_root_pos_tgt
+    self._rn_root_euler[:] = self._rn_root_euler_tgt
+
   @property
   def _clip_lengths(self) -> torch.Tensor:
     return self.motion.lengths[self.clip_idx]
+
+  # --- Observation-only command (v18-A: carries the joint reference noise). ---
+  @property
+  def command(self) -> torch.Tensor:
+    """Reference [joint_pos, joint_vel] the POLICY conditions on.
+
+    v18-A: the joint block carries the brain-like reference noise. This property
+    is read ONLY by the ``generated_commands`` observation term -- the clean
+    ``joint_pos`` property (below) still feeds metrics + the tracking-quality
+    termination + the RSI reset write, so the noise corrupts CONDITIONING without
+    ever rewarding/forcing the policy to chase an infeasible joint target.
+    """
+    jp = self.joint_pos
+    if self._rn_enabled:
+      jp = jp + self._rn_joint
+    return torch.cat([jp, self.joint_vel], dim=1)
 
   # --- Frame accessors: index [clip_idx, time_steps] instead of [time_steps]. ---
   @property
@@ -186,35 +268,62 @@ class MultiMotionCommand(MotionCommand):
     return torch.minimum(self.time_steps + steps, self._clip_lengths - 1)
 
   def future_joint_pos(self, steps: int) -> torch.Tensor:
-    return self.motion.joint_pos[self.clip_idx, self.future_time_steps(steps)]
+    fp = self.motion.joint_pos[self.clip_idx, self.future_time_steps(steps)]
+    if self._rn_enabled:
+      # Obs-only look-ahead: hold the current block offset across the window
+      # (matches the brain emitting one piecewise-constant chunk per block).
+      fp = fp + self._rn_joint
+    return fp
 
   def future_anchor_pos_w(self, steps: int) -> torch.Tensor:
-    return (
+    p = (
       self.motion.body_pos_w[
         self.clip_idx, self.future_time_steps(steps), self.motion_anchor_body_index
       ]
       + self._env.scene.env_origins
     )
+    if self._rn_enabled:
+      p = p + self._rn_root_pos
+    return p
 
   def future_anchor_quat_w(self, steps: int) -> torch.Tensor:
-    return self.motion.body_quat_w[
+    q = self.motion.body_quat_w[
       self.clip_idx, self.future_time_steps(steps), self.motion_anchor_body_index
     ]
+    if self._rn_enabled:
+      dq = quat_from_euler_xyz(
+        self._rn_root_euler[:, 0], self._rn_root_euler[:, 1], self._rn_root_euler[:, 2]
+      )
+      q = quat_mul(dq, q)
+    return q
 
   @property
   def anchor_pos_w(self) -> torch.Tensor:
-    return (
+    p = (
       self.motion.body_pos_w[
         self.clip_idx, self.time_steps, self.motion_anchor_body_index
       ]
       + self._env.scene.env_origins
     )
+    if self._rn_enabled:
+      # Small root-position drift (~0.05 m). Unlike the joint noise this enters
+      # obs AND the (root-pos / relative-body) reward + standing terminations --
+      # bounded well under their thresholds, it makes the tracked root reference
+      # itself slightly imperfect, exactly as the brain's injected root does.
+      p = p + self._rn_root_pos
+    return p
 
   @property
   def anchor_quat_w(self) -> torch.Tensor:
-    return self.motion.body_quat_w[
+    q = self.motion.body_quat_w[
       self.clip_idx, self.time_steps, self.motion_anchor_body_index
     ]
+    if self._rn_enabled:
+      dq = quat_from_euler_xyz(
+        self._rn_root_euler[:, 0], self._rn_root_euler[:, 1], self._rn_root_euler[:, 2]
+      )
+      q = quat_mul(dq, q)
+    return q
 
   @property
   def anchor_lin_vel_w(self) -> torch.Tensor:
@@ -235,9 +344,7 @@ class MultiMotionCommand(MotionCommand):
     if getattr(self, "pin_clip", False):
       return
     if self.cfg.is_leader:
-      new = torch.randint(
-        0, self.motion.n_clips, (len(env_ids),), device=self.device
-      )
+      new = torch.randint(0, self.motion.n_clips, (len(env_ids),), device=self.device)
       self.clip_idx[env_ids] = new
       shared = getattr(self._env, "_multi_clip_ids", None)
       if shared is None or shared.shape[0] != self.num_envs:
@@ -309,6 +416,20 @@ class MultiMotionCommand(MotionCommand):
       env_ids, root_pos, root_ori, root_lin_vel, root_ang_vel, joint_pos, joint_vel
     )
 
+    # v18-A: (re)draw this episode's reference-noise scale + seed its first block.
+    # NOTE: the reset WRITE above reads only the CLEAN joint_pos / pelvis-frame-0
+    # accessors, so the robot is always initialised to the true reference pose;
+    # the noise then only ever corrupts the running obs/reward stream below.
+    if self._rn_enabled:
+      if self.cfg.ref_noise_fixed_scale is None:
+        self._rn_scale[env_ids] = torch.rand(len(env_ids), device=self.device)
+      else:
+        self._rn_scale[env_ids] = float(self.cfg.ref_noise_fixed_scale)
+      self._rn_draw_targets(env_ids)
+      self._rn_joint[env_ids] = self._rn_joint_tgt[env_ids]
+      self._rn_root_pos[env_ids] = self._rn_root_pos_tgt[env_ids]
+      self._rn_root_euler[env_ids] = self._rn_root_euler_tgt[env_ids]
+
   def _update_command(self) -> None:
     self.time_steps += 1
     # Loop within each env's OWN clip length (clips have different lengths).
@@ -316,6 +437,19 @@ class MultiMotionCommand(MotionCommand):
     if wrap.numel() > 0:
       self._resample_command(wrap)
       self._env.sim.forward()
+    # v18-A: advance the reference noise BEFORE update_relative_body_poses so the
+    # noised anchor propagates into this step's relative-body reward targets.
+    # Piecewise-constant per ``ref_noise_block_steps`` (a fresh target every block,
+    # matching the brain's chunk cadence) with a light per-step EMA so transitions
+    # are smoothed rather than razor discontinuities.
+    if self._rn_enabled:
+      self._rn_step += 1
+      if self._rn_step % max(1, self.cfg.ref_noise_block_steps) == 0:
+        self._rn_draw_targets(torch.arange(self.num_envs, device=self.device))
+      a = self.cfg.ref_noise_smooth
+      self._rn_joint = a * self._rn_joint + (1 - a) * self._rn_joint_tgt
+      self._rn_root_pos = a * self._rn_root_pos + (1 - a) * self._rn_root_pos_tgt
+      self._rn_root_euler = a * self._rn_root_euler + (1 - a) * self._rn_root_euler_tgt
     self.update_relative_body_poses()
 
   def reset_to_frame(self, env_ids: torch.Tensor, frame: int) -> None:
@@ -355,6 +489,25 @@ class MultiMotionCommandCfg(MotionCommandCfg):
   random_start: bool = True
   """RSI: sample a random within-clip start frame on resample (training). Set
   False for play/eval to force deterministic frame-0 starts."""
+
+  # --- v18-A reference-noise injection (TRAINING only; OFF for play/eval). -----
+  ref_noise_enabled: bool = False
+  """Inject brain-like noise into the served reference (see MultiMotionCommand)."""
+  ref_noise_joint_scale: float = 0.7
+  """Max per-joint reference-noise amplitude (rad) at per-episode scale = 1.
+  Calibrated to the measured brain_v17 residual RMSE (~0.7 rad/joint)."""
+  ref_noise_root_pos_scale: float = 0.05
+  """Max root-position noise amplitude (m) at scale = 1."""
+  ref_noise_root_ori_scale: float = 0.1
+  """Max root-orientation noise amplitude (rad, per euler axis) at scale = 1."""
+  ref_noise_block_steps: int = 5
+  """Control steps a noise target is held (brain chunk cadence: 5 steps @ 50 Hz)."""
+  ref_noise_smooth: float = 0.5
+  """Per-step EMA retention toward the block target (0 = hard piecewise-constant,
+  higher = smoother transitions). 0.5 settles a block in ~4-5 steps."""
+  ref_noise_fixed_scale: float | None = None
+  """If set, use this fixed per-episode noise scale instead of sampling U[0,1]
+  (eval-only, to probe a checkpoint at a specific synthetic noise level)."""
 
   def build(self, env: "ManagerBasedRlEnv") -> MultiMotionCommand:
     return MultiMotionCommand(self, env)

@@ -780,6 +780,9 @@ def unitree_h1_dual_flat_tracking_env_cfg(
 
   if play:
     cfg.episode_length_s = int(1e9)
+  else:
+    # v16: clips up to ~11.5s after time-warp; keep training episodes above them
+    cfg.episode_length_s = 14.0
     cfg.events.pop("push_robot", None)
     cfg.events.pop("push_robot_b", None)
 
@@ -836,6 +839,37 @@ def unitree_h1_dual_multi_flat_tracking_env_cfg(
     "motion": _multi_motion_command("robot", motion_files_a, True, play),
     "motion_b": _multi_motion_command("robot_b", motion_files_b, False, play),
   }
+  return cfg
+
+
+def unitree_h1_dual_multi_noise_flat_tracking_env_cfg(
+  motion_files_a: tuple[str, ...] = (),
+  motion_files_b: tuple[str, ...] = (),
+  play: bool = False,
+) -> ManagerBasedRlEnvCfg:
+  """v18-A noise-robust cerebellum: the multi-clip dual tracker with brain-like
+  REFERENCE-NOISE injection during training (OFF for play/eval).
+
+  Identical scene / action / obs / reward / termination / DR recipe to
+  :func:`unitree_h1_dual_multi_flat_tracking_env_cfg`; the ONLY change is that
+  both agents' ``MultiMotionCommand``s enable ``ref_noise`` in TRAIN mode. Each
+  episode draws a per-env noise scale in [0, 1] (uniform => a clean-to-noisy
+  curriculum) and perturbs the SERVED reference with temporally-correlated
+  (5-step piecewise-constant, brain-chunk-matched) offsets: ~0.7 rad/joint on the
+  policy's joint CONDITIONING (obs-only -- the tracking-quality termination + RSI
+  reset stay on the clean joints, so the policy is never rewarded/forced to chase
+  an infeasible joint target) plus small ~0.05 m / ~0.1 rad root-pose drift that
+  also enters the root/relative-body reward + standing terminations. Play/eval is
+  byte-for-byte the clean env, so all eval numbers stay comparable to v16.
+  """
+  cfg = unitree_h1_dual_multi_flat_tracking_env_cfg(
+    motion_files_a, motion_files_b, play=play
+  )
+  if not play:
+    for name in ("motion", "motion_b"):
+      cmd = cfg.commands[name]
+      assert isinstance(cmd, MultiMotionCommandCfg)
+      cmd.ref_noise_enabled = True
   return cfg
 
 
