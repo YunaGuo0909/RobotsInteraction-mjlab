@@ -1,4 +1,4 @@
-"""v8 W2 world-model DATA COLLECTION.
+"""World-model data collection.
 
 Roll the trained dual-H1 tracker (model_15998) on the 40-clip v7 library with
 RSI random starts across many small parallel envs, logging per control step:

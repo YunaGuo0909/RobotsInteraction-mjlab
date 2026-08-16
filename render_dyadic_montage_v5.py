@@ -197,7 +197,6 @@ def main(
       frames = [np.asarray(f) for f in media.read_video(str(cache))]
       print(f"[cache] {cid}: {json.dumps(info)}")
     else:
-      print(f"\n===== rendering pair {cid} =====")
       frames, info = rollout_pair(cid, checkpoint_file, task_id, device)
       print(json.dumps(info))
       media.write_video(str(cache), frames, fps=FPS)

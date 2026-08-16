@@ -1,4 +1,4 @@
-"""Dual Unitree H1 flat tracking environment (phase A3a).
+"""Dual Unitree H1 flat tracking environment.
 
 Two H1 entities ("robot" = agent A, "robot_b" = agent B) live in ONE scene and
 ONE env. Each agent tracks its OWN reference clip via its own MotionCommand
@@ -12,7 +12,7 @@ terminates (OR) if EITHER agent violates the standing/tracking bands. Inter-agen
 collision is ON (both entities share the same env origin, so their world-frame
 references reproduce the real dyadic spatial relationship and the two robots can
 touch). Everything else (the absolute-root-pose reward + root-height/tilt
-termination "standing recipe") is reused verbatim from the A2 single-H1 config.
+termination "standing recipe") is reused from the single-H1 config.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from mjlab.tasks.tracking.tracking_env_cfg import (
 )
 from mjlab.utils.noise import UniformNoiseCfg as Unoise
 
-# H1 arm chain ends at the elbow (no wrist link), same 12 tracked bodies as A2.
+# H1 arm chain ends at the elbow (no wrist link); 12 tracked bodies.
 _H1_BODY_NAMES = (
   "pelvis",
   "left_hip_roll_link",
@@ -61,7 +61,7 @@ _H1_EE_BODY_NAMES = (
 )
 _FOOT_FRICTION_RE = r"^(left|right)_foot[1-3]_collision$"
 
-# Cross-agent interaction graph (v6). Each edge connects a body on agent A to a
+# Cross-agent interaction graph. Each edge connects a body on agent A to a
 # body on agent B; the elbow links are H1's hand/wrist proxies (the arm chain
 # ends at the elbow). Chosen from the already-tracked _H1_BODY_NAMES set: both
 # agents' two hands (elbows) reaching to the partner torso, plus torso<->pelvis
@@ -76,7 +76,7 @@ _INTERACTION_PAIRS = (
 )
 
 # Look-ahead reference window: future ref frames added to the obs so the policy
-# anticipates instead of degrading to a lagging PD-follower (P-B audit). At 50 Hz
+# anticipates instead of degrading to a lagging PD-follower. At 50 Hz
 # control, +5 steps = +0.1 s and +15 steps = +0.3 s. Indices clamp at clip end.
 _LOOKAHEAD_STEPS = (5, 15)
 
@@ -87,10 +87,10 @@ _LOOKAHEAD_STEPS = (5, 15)
 # is privileged information the student must learn to act without.
 _TEACHER_LOOKAHEAD_STEPS = (5, 15, 30, 50)
 
-# v8 W1 partner-aware obs: hand proxies (H1 arm chain ends at the elbow).
+# Partner-aware obs: hand proxies (H1 arm chain ends at the elbow).
 _PARTNER_HAND_BODIES = ("left_elbow_link", "right_elbow_link")
 
-# v9 X1 per-joint tracking split. H1 tracking uses BODY-space exp kernels (there
+# Per-joint tracking split. H1 tracking uses body-space exp kernels (there
 # is no per-joint qpos reward), so the "track upper strictly / relax lower"
 # expressiveness split is applied to the per-body tracking terms by body subset.
 # UPPER = arms + torso (elbow/shoulder/torso bodies) where the interaction reads;
@@ -111,13 +111,13 @@ _LOWER_BODY_NAMES = (
   "left_ankle_link",
   "right_ankle_link",
 )
-# v12 anti-crouch: for the POSITION and ORIENTATION body-tracking terms only, the
-# PELVIS is promoted from the relaxed LOWER group into the STRICT UPPER group.
+# Anti-crouch: for the position and orientation body-tracking terms only, the
+# pelvis is promoted from the relaxed lower group into the strict upper group.
 # Pelvis height/orientation is the posture backbone -- crouching (bent knees, wide
 # stance, lowered/tilted pelvis) directly violates pelvis-z / pelvis-ori tracking,
 # so making the pelvis strict for pos+ori removes the "buy stability by crouching"
-# optimum WITHOUT constraining the hips/knees/ankles (they stay in _LOWER_POSE and
-# keep their balance freedom). The velocity split (lin/ang vel) is UNCHANGED and
+# optimum without constraining the hips/knees/ankles (they stay in _LOWER_POSE and
+# keep their balance freedom). The velocity split (lin/ang vel) is unchanged and
 # still uses _UPPER_BODY_NAMES / _LOWER_BODY_NAMES (pelvis in lower).
 _UPPER_POSE_BODY_NAMES = ("pelvis",) + _UPPER_BODY_NAMES
 _LOWER_POSE_BODY_NAMES = (
@@ -129,7 +129,7 @@ _LOWER_POSE_BODY_NAMES = (
   "right_ankle_link",
 )
 # Upper-body actuated joints (torso + both shoulders pitch/roll/yaw + both
-# elbows = 9). The v5 tracking-quality termination is restricted to these so the
+# elbows = 9). The tracking-quality termination is restricted to these so the
 # legs may deviate to balance without dying.
 _UPPER_JOINT_NAMES = (
   "torso",
@@ -144,16 +144,16 @@ _UPPER_JOINT_NAMES = (
 )
 # Split factors: UPPER weight x1.5 / sigma tightened 20%; LOWER weight x0.6 /
 # sigma loosened 30%. Multipliers apply to each term's per-half share (w/2), so
-# the total tracking-reward mass is preserved to within ~5% (see X1 report).
+# the total tracking-reward mass is preserved to within ~5%.
 _UPPER_W, _UPPER_STD = 1.5 / 2.0, 0.8
 _LOWER_W, _LOWER_STD = 0.6 / 2.0, 1.3
-# v12 upper-body crispness: the POSITION term's UPPER share is bumped one more
-# notch (display weight 1.5 -> 2.0, i.e. per-half 2.0/2.0 = 1.0) and its UPPER
+# Upper-body crispness: the position term's upper share is bumped one more
+# notch (display weight 1.5 -> 2.0, i.e. per-half 2.0/2.0 = 1.0) and its upper
 # kernel tightened another 10% (0.8 -> 0.72). Applied to motion_body_pos only;
 # the other split terms (ori/lin_vel/ang_vel) keep _UPPER_W/_UPPER_STD.
 _UPPER_POS_W, _UPPER_POS_STD = 2.0 / 2.0, 0.8 * 0.9
 
-# v9 X2 virtual-root-assist curriculum (TRAIN only).
+# Virtual-root-assist curriculum (train only).
 _ASSIST_FRAC = 0.30
 _ASSIST_ANNEAL_ITERS = 6000
 _ASSIST_STEPS_PER_ITER = 24
@@ -177,7 +177,7 @@ def _partner_of(command_name: str) -> str:
 def _partner_terms(command_name: str, corrupt: bool) -> dict[str, ObservationTermCfg]:
   """Partner root pose/vel + hand positions in the OBSERVING agent's anchor frame.
 
-  v8 W1 reactive-coupling fix: each agent previously saw only its own proprio +
+  Reactive coupling: without these, each agent sees only its own proprio +
   own reference, so the pair had no reactive coupling. These 5 terms (18 dims/agent
   = 3 root pos + 6 root ori + 3 root lin vel + 6 two-hand pos) let each policy react
   to the partner. On the actor they carry modest noise (like the other robot-state
@@ -348,12 +348,12 @@ def _split_body_term(
   upper_w: float = _UPPER_W,
   upper_std: float = _UPPER_STD,
 ) -> dict[str, RewardTermCfg]:
-  """UPPER/LOWER split of one per-body exp-kernel tracking term (v9 X1).
+  """UPPER/LOWER split of one per-body exp-kernel tracking term.
 
   ``upper_names`` / ``lower_names`` select which tracked bodies fall in each half
-  (v12 promotes the pelvis into the upper half for the pos/ori terms). ``upper_w``
-  / ``upper_std`` override the upper-half weight / sigma multipliers (v12 bumps
-  the position term's upper share). The lower half always uses _LOWER_W/_LOWER_STD.
+  (the pelvis is in the upper half for the pos/ori terms). ``upper_w`` /
+  ``upper_std`` override the upper-half weight / sigma multipliers (the position
+  term bumps its upper share). The lower half always uses _LOWER_W/_LOWER_STD.
   """
   p = command_name
   return {
@@ -379,7 +379,7 @@ def _split_body_term(
 
 
 def _reward_terms(command_name: str, entity: str) -> dict[str, RewardTermCfg]:
-  """One agent's slice of the standing-recipe tracking reward (A2 verbatim)."""
+  """One agent's slice of the standing-recipe tracking reward."""
   p = command_name
   return {
     f"motion_global_root_pos_{p}": RewardTermCfg(
@@ -392,15 +392,15 @@ def _reward_terms(command_name: str, entity: str) -> dict[str, RewardTermCfg]:
       weight=0.5,
       params={"command_name": p, "std": 0.4},
     ),
-    # v9 X1 per-body tracking split: each per-body tracking term (position,
-    # orientation, linear vel, angular vel) is split into an UPPER (arms+torso)
-    # and LOWER (pelvis+legs) copy. UPPER gets 1.5x the per-half weight + a 20%
+    # Per-body tracking split: each per-body tracking term (position,
+    # orientation, linear vel, angular vel) is split into an upper (arms+torso)
+    # and lower (pelvis+legs) copy. Upper gets 1.5x the per-half weight + a 20%
     # tighter kernel (track arms/torso strictly, where the interaction reads);
-    # LOWER gets 0.6x the per-half weight + a 30% looser kernel (legs may deviate
-    # to balance). Total mass preserved to ~5% (see X1 report). The v5 body_pos
-    # weight of 2.0 (primary posture lever) is carried by the base weight below.
-    # v12: pelvis promoted into the strict UPPER half for pos+ori (pose lists),
-    # and the POSITION term's upper share bumped (weight 2.0/2.0, sigma x0.9).
+    # lower gets 0.6x the per-half weight + a 30% looser kernel (legs may deviate
+    # to balance). Total mass preserved to ~5%. The body_pos weight of 2.0
+    # (primary posture lever) is carried by the base weight below. The pelvis is
+    # in the strict upper half for pos+ori (pose lists), and the position term's
+    # upper share is bumped (weight 2.0/2.0, sigma x0.9).
     **_split_body_term(
       p,
       "motion_body_pos",
@@ -421,7 +421,7 @@ def _reward_terms(command_name: str, entity: str) -> dict[str, RewardTermCfg]:
       upper_names=_UPPER_POSE_BODY_NAMES,
       lower_names=_LOWER_POSE_BODY_NAMES,
     ),
-    # v12 anti-crouch: explicit sharp pelvis-height tracking (std 0.05 m, weight
+    # Anti-crouch: explicit sharp pelvis-height tracking (std 0.05 m, weight
     # 1.0 per agent) so lowering the pelvis to crouch is expensive even when the
     # xy body positions stay on-reference.
     f"motion_pelvis_height_{p}": RewardTermCfg(
@@ -453,10 +453,10 @@ def _reward_terms(command_name: str, entity: str) -> dict[str, RewardTermCfg]:
       weight=-10.0,
       params={"sensor_name": f"self_collision_{p}", "force_threshold": 10.0},
     ),
-    # v8 W1 naturalness: reward matching WHEN each foot is in stance vs the
-    # reference (dataset-QA stance rule: ankle low AND slow vertically). Kills
-    # floaty / out-of-phase stepping without fighting joint tracking. Weight 0.5
-    # = modest style shaping (1/4 of the motion_body_pos posture mass of 2.0).
+    # Naturalness: reward matching when each foot is in stance vs the reference
+    # (dataset-QA stance rule: ankle low and slow vertically). Kills floaty /
+    # out-of-phase stepping without fighting joint tracking. Weight 0.5 = modest
+    # style shaping (1/4 of the motion_body_pos posture mass of 2.0).
     f"foot_contact_{p}": RewardTermCfg(
       func=mdp.foot_contact_phase_match,
       weight=0.5,
@@ -467,13 +467,74 @@ def _reward_terms(command_name: str, entity: str) -> dict[str, RewardTermCfg]:
         "vz_threshold": 0.30,
       },
     ),
-    # v8 W1 naturalness: tiny electrical-power (positive tau*qd) penalty to
-    # discourage high-energy jitter/flailing. Kept very small so it shapes style
-    # without fighting tracking (calibrated ~<1% of the tracking reward mass).
+    # Naturalness: tiny electrical-power (positive tau*qd) penalty to discourage
+    # high-energy jitter/flailing. Kept very small so it shapes style without
+    # fighting tracking (~<1% of the tracking reward mass).
     f"power_{p}": RewardTermCfg(
       func=mdp.electrical_power_cost,
       weight=-1.0e-4,
       params={"asset_cfg": SceneEntityCfg(entity, joint_names=(".*",))},
+    ),
+    # Step / gait rewards: make the tracker step rather than hop in place. A
+    # posture+phase-only tracker translates poorly and shuffles in place. These
+    # four terms add dynamic-stepping pressure on top of the existing tracking +
+    # interaction rewards; weights are sized against the per-agent positive
+    # tracking mass (~7.25) so they steer without overriding it.
+    #
+    # (1) Root horizontal-velocity tracking (weight 1.0 == the pelvis-height term,
+    # ~14% of the per-agent tracking mass). THE key "won't step" lever: rewards
+    # matching the reference root xy velocity, i.e. actually translating toward the
+    # partner. Sharp kernel (std 0.35 m/s) so standing still on a travelling clip is
+    # clearly worse than moving; on static clips ref-vel ~= 0 so it is a no-op.
+    f"root_lin_vel_xy_{p}": RewardTermCfg(
+      func=mdp.motion_root_lin_vel_xy_error_exp,
+      weight=1.0,
+      params={"command_name": p, "std": 0.35, "root_body_name": "pelvis"},
+    ),
+    # (2) Swing-foot clearance (weight 0.5 == the foot_contact term). Kills
+    # hop-in-place: rewards the swing foot reaching the reference foot height while
+    # airborne (complements the stance-phase agreement, which ignores swing
+    # height). std 0.10 m. Neutral on double-support frames.
+    f"foot_swing_clearance_{p}": RewardTermCfg(
+      func=mdp.foot_swing_clearance_error_exp,
+      weight=0.5,
+      params={
+        "command_name": p,
+        "ankle_body_names": ("left_ankle_link", "right_ankle_link"),
+        "std": 0.10,
+        "height_threshold": 0.15,
+        "vz_threshold": 0.30,
+      },
+    ),
+    # (3a) Foot placement (weight 0.4): reward a planted foot landing at the
+    # reference placement RELATIVE TO the root (isolates stride length / stance
+    # width from residual root-tracking error). std 0.15 m. Neutral if no foot
+    # planted.
+    f"foot_placement_{p}": RewardTermCfg(
+      func=mdp.foot_placement_error_exp,
+      weight=0.4,
+      params={
+        "command_name": p,
+        "ankle_body_names": ("left_ankle_link", "right_ankle_link"),
+        "root_body_name": "pelvis",
+        "std": 0.15,
+        "height_threshold": 0.15,
+        "vz_threshold": 0.30,
+      },
+    ),
+    # (3b) No-skate: penalize horizontal SLIP of a reference-planted foot (weight
+    # -0.4, cost in m/s clipped at 1.0). A clean plant (~<0.05 m/s) is ~free; a
+    # skating foot (~0.3-1.0 m/s) is penalized, forcing a real push-off + plant.
+    f"foot_slip_{p}": RewardTermCfg(
+      func=mdp.foot_slip_cost,
+      weight=-0.4,
+      params={
+        "command_name": p,
+        "ankle_body_names": ("left_ankle_link", "right_ankle_link"),
+        "height_threshold": 0.15,
+        "vz_threshold": 0.30,
+        "speed_clip": 1.0,
+      },
     ),
   }
 
@@ -481,14 +542,14 @@ def _reward_terms(command_name: str, entity: str) -> dict[str, RewardTermCfg]:
 def _termination_terms(
   command_name: str, entity: str, grace_steps: int = 1, include_quality: bool = False
 ) -> dict[str, TerminationTermCfg]:
-  """One agent's standing/tracking termination bands (A2 verbatim).
+  """One agent's standing/tracking termination bands.
 
   ``grace_steps`` (training only) makes each band fire only after the violation
   persists that many consecutive control-steps, so the policy can learn to
   recover from a wobble. Play/eval keeps grace_steps=1 (strict, first-step
   termination) so every eval number stays comparable across iterations.
 
-  ``include_quality`` (training only) adds the v5 tracking-QUALITY band
+  ``include_quality`` (training only) adds the tracking-quality band
   ``joint_track_{p}``: terminate when the mean-absolute joint-position tracking
   error exceeds a threshold, making survive-by-flailing a dead end. It is omitted
   in play/eval so eval semantics are unchanged.
@@ -519,12 +580,12 @@ def _termination_terms(
     ),
   }
   if include_quality:
-    # Threshold 1.0 rad mean-abs (~L2 4.36 over 19 joints, cf. the v4 run's
-    # converged Metrics/motion/error_joint_pos ~= 3.0 L2 == ~0.69 rad mean-abs):
+    # Threshold 1.0 rad mean-abs (~L2 4.36 over 19 joints, cf. a converged run's
+    # Metrics/motion/error_joint_pos ~= 3.0 L2 == ~0.69 rad mean-abs):
     # clearly above the converged/flailing rollout-mean, so it only fires on
     # genuine contortion and, with the K-step grace, cannot destabilize the
     # recipe -- a backstop to the reward-weight lever, not the primary pressure.
-    # v9 X1: quality band restricted to the UPPER-BODY joints (arms + torso).
+    # Quality band restricted to the upper-body joints (arms + torso).
     # Legs may deviate from the reference to keep balance without terminating.
     terms[f"joint_track_{p}"] = TerminationTermCfg(
       func=mdp.bad_joint_pos_tracking,
@@ -644,22 +705,22 @@ def unitree_h1_dual_flat_tracking_env_cfg(
   # action_rate_l2 penalizes the FULL concatenated action (both agents) once.
   rewards: dict[str, RewardTermCfg] = {
     "action_rate_l2": RewardTermCfg(func=mdp.action_rate_l2, weight=-1.5e-1),
-    # v8 W1 naturalness: jerk penalty on the action SECOND-difference (reuses the
+    # Naturalness: jerk penalty on the action second-difference (reuses the
     # action manager's prev_prev_action buffer -- cleaner than a joint-accel term,
-    # no new state). Penalizes the FULL concatenated action once (both agents),
-    # mirroring action_rate_l2. Weight calibrated (verify) so its reward magnitude
-    # is ~5-10% of action_rate_l2's; action_acc is a larger raw signal than
-    # action_rate, hence weight < action_rate's 0.15.
+    # no new state). Penalizes the full concatenated action once (both agents),
+    # mirroring action_rate_l2. Weight sized so its reward magnitude is ~5-10% of
+    # action_rate_l2's; action_acc is a larger raw signal than action_rate, hence
+    # weight < action_rate's 0.15.
     "action_jerk_l2": RewardTermCfg(func=mdp.action_acc_l2, weight=-4.0e-3),
   }
   rewards.update(_reward_terms("motion", "robot"))
   rewards.update(_reward_terms("motion_b", "robot_b"))
-  # --- v6 interaction reward: make the INTER-agent geometry a first-class term. ---
-  # v5 verdict: clean per-agent tracking but no interaction, because each agent
-  # only tracked its own world-frame reference and the partner was a disturbance.
-  # These two exp-kernel terms reward reproducing the REFERENCE inter-agent
-  # geometry (Rhythm arXiv 2603.02856 graph reward + InterMimic arXiv 2502.20390
-  # contact weighting). Weights: each = 0.5x the per-agent motion_body_pos weight
+  # --- Interaction reward: make the inter-agent geometry a first-class term. ---
+  # Without it each agent only tracks its own world-frame reference and the
+  # partner is just a disturbance. These two exp-kernel terms reward reproducing
+  # the reference inter-agent geometry (Rhythm arXiv 2603.02856 graph reward +
+  # InterMimic arXiv 2502.20390 contact weighting). Weights: each = 0.5x the
+  # per-agent motion_body_pos weight
   # (2.0), so the interaction mass (1.0 + 1.0 = 2.0) equals ONE agent's whole-body
   # posture term and half the summed two-agent posture (4.0) -- first-class, but
   # below the per-agent posture mass so it cannot override each robot staying
@@ -685,10 +746,10 @@ def unitree_h1_dual_flat_tracking_env_cfg(
 
   # --- Terminations: time_out + per-agent standing bands (OR). ---
   # Training grants a K-step recovery grace before a band terminates; play/eval
-  # stays strict (K=1) so eval numbers remain comparable. v5: K=10 -> K=5
-  # (0.2 s -> 0.1 s at 50 Hz) so the policy can no longer drift far off-reference
-  # for a fifth of a second before being reset. Training also adds the
-  # tracking-quality band (include_quality); play omits it (eval unchanged).
+  # stays strict (K=1) so eval numbers remain comparable. K=5 (0.1 s at 50 Hz)
+  # so the policy can no longer drift far off-reference for a fifth of a second
+  # before being reset. Training also adds the tracking-quality band
+  # (include_quality); play omits it (eval unchanged).
   grace_steps = 1 if play else 5
   terminations: dict[str, TerminationTermCfg] = {
     "time_out": TerminationTermCfg(func=mdp.time_out, time_out=True),
@@ -747,8 +808,31 @@ def unitree_h1_dual_flat_tracking_env_cfg(
         "shared_random": True,
       },
     )
+    # Actuator randomization. Both HumanPlus and BeyondMimic rely on the policy
+    # not exploiting exact actuator dynamics; randomizing PD gains + motor
+    # strength is a standard anti-jitter/robustness lever. Scale-mode +-15% on
+    # Kp/Kd, +-10% on effort.
+    cfg.events[f"pd_gains{suff}"] = EventTermCfg(
+      mode="startup",
+      func=dr.pd_gains,
+      params={
+        "asset_cfg": SceneEntityCfg(entity),
+        "kp_range": (0.85, 1.15),
+        "kd_range": (0.85, 1.15),
+        "operation": "scale",
+      },
+    )
+    cfg.events[f"motor_strength{suff}"] = EventTermCfg(
+      mode="startup",
+      func=dr.effort_limits,
+      params={
+        "asset_cfg": SceneEntityCfg(entity),
+        "effort_limit_range": (0.9, 1.1),
+        "operation": "scale",
+      },
+    )
 
-  # --- v9 X2 virtual-root assist (TRAIN only; NO assist in play/eval). ---
+  # --- Virtual-root assist (train only; no assist in play/eval). ---
   # Anti-gravity vertical force on both pelvises, annealed 1->0 over the first
   # _ASSIST_ANNEAL_ITERS iterations so early training can learn limb tracking
   # before it must fully hold itself up (escape the deform-to-survive optimum),
@@ -781,7 +865,7 @@ def unitree_h1_dual_flat_tracking_env_cfg(
   if play:
     cfg.episode_length_s = int(1e9)
   else:
-    # v16: clips up to ~11.5s after time-warp; keep training episodes above them
+    # Clips up to ~11.5s after time-warp; keep training episodes above them.
     cfg.episode_length_s = 14.0
     cfg.events.pop("push_robot", None)
     cfg.events.pop("push_robot_b", None)
@@ -847,12 +931,12 @@ def unitree_h1_dual_multi_noise_flat_tracking_env_cfg(
   motion_files_b: tuple[str, ...] = (),
   play: bool = False,
 ) -> ManagerBasedRlEnvCfg:
-  """v18-A noise-robust cerebellum: the multi-clip dual tracker with brain-like
-  REFERENCE-NOISE injection during training (OFF for play/eval).
+  """Noise-robust cerebellum: the multi-clip dual tracker with brain-like
+  reference-noise injection during training (off for play/eval).
 
   Identical scene / action / obs / reward / termination / DR recipe to
   :func:`unitree_h1_dual_multi_flat_tracking_env_cfg`; the ONLY change is that
-  both agents' ``MultiMotionCommand``s enable ``ref_noise`` in TRAIN mode. Each
+  both agents' ``MultiMotionCommand``s enable ``ref_noise`` in train mode. Each
   episode draws a per-env noise scale in [0, 1] (uniform => a clean-to-noisy
   curriculum) and perturbs the SERVED reference with temporally-correlated
   (5-step piecewise-constant, brain-chunk-matched) offsets: ~0.7 rad/joint on the
@@ -926,8 +1010,8 @@ def unitree_h1_dual_multi_distill_flat_tracking_env_cfg(
   """Distillation env: BOTH obs sets live in ONE env (rsl_rl Distillation reads a
   student and a teacher group from the same env observation dict).
 
-  - ``actor`` group  = the v10 deployable student obs (368-dim, training
-    corruption ON) -- IDENTICAL to
+  - ``actor`` group  = the deployable student obs (368-dim, training
+    corruption on) -- identical to
     :func:`unitree_h1_dual_multi_flat_tracking_env_cfg`, so a distilled student
     is drop-in deployable in the existing pipeline.
   - ``teacher`` group = the privileged teacher obs (clean, extended window).
@@ -939,7 +1023,7 @@ def unitree_h1_dual_multi_distill_flat_tracking_env_cfg(
   cfg = unitree_h1_dual_multi_flat_tracking_env_cfg(
     motion_files_a, motion_files_b, play=play
   )
-  student_group = cfg.observations["actor"]  # v10 student obs, verbatim.
+  student_group = cfg.observations["actor"]  # student obs, verbatim.
   cfg.observations = {
     "actor": student_group,
     "teacher": ObservationGroupCfg(

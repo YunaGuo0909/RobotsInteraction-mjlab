@@ -353,6 +353,114 @@ def feet_slip(
   return cost
 
 
+def stand_still(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  command_threshold: float = 0.1,
+  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+  """Penalize base motion + foot motion when the twist command is ~zero.
+
+  Only bites when the total twist command (|lin_xy| + |ang_z|) is below
+  ``command_threshold`` so it does not interfere with actual walking. The cost
+  is the squared base horizontal linear speed plus the squared base yaw rate
+  plus the mean squared foot xy speed, driving the feet to plant and the root
+  to hold position instead of shuffling/scooting at zero command.
+  """
+  asset: Entity = env.scene[asset_cfg.name]
+  command = env.command_manager.get_command(command_name)
+  assert command is not None
+  total_command = torch.norm(command[:, :2], dim=1) + torch.abs(command[:, 2])
+  standing = (total_command < command_threshold).float()  # [B]
+
+  base_lin_xy = asset.data.root_link_lin_vel_b[:, :2]  # [B, 2]
+  base_yaw = asset.data.root_link_ang_vel_b[:, 2]  # [B]
+  base_cost = torch.sum(torch.square(base_lin_xy), dim=1) + torch.square(base_yaw)
+
+  foot_cost = torch.zeros_like(base_cost)
+  if asset_cfg.site_ids is not None:
+    foot_vel_xy = asset.data.site_lin_vel_w[:, asset_cfg.site_ids, :2]  # [B, F, 2]
+    foot_cost = torch.mean(torch.sum(torch.square(foot_vel_xy), dim=-1), dim=1)
+
+  return (base_cost + foot_cost) * standing
+
+
+class foot_anchor:
+  """Penalize foot xy DISPLACEMENT from an anchor latched at zero command.
+
+  ``stand_still`` penalizes instantaneous foot xy *velocity*, which lets a slow
+  creep accumulate (a foot can drift centimeters per second while every
+  per-step velocity stays under the noise floor). This term instead penalizes
+  the absolute xy *displacement* of each foot from an anchor position latched
+  at the moment the twist command dropped to ~zero, so the feet must STAY
+  planted (an ankle/hip balance strategy) rather than taking small stepping /
+  scooting recovery moves at zero command.
+
+  State (per env, buffered on the term instance, mirroring ``feet_swing_height``
+  which buffers ``peak_heights``):
+    - ``anchor_xy`` [B, F, 2]: latched foot xy positions.
+    - ``has_anchor`` [B] bool: whether an anchor is currently held.
+
+  The anchor is (re)latched whenever an env is standing but holds no anchor,
+  and is cleared whenever the twist command becomes active again OR the env
+  resets. So it always reflects the foot xy at the last transition INTO
+  standing, and drift is measured from there. The per-foot squared distance is
+  clamped to ``max_sq_dist`` so a single large recovery step or a physics
+  glitch cannot produce an unbounded spike.
+  """
+
+  def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRlEnv):
+    asset_cfg: SceneEntityCfg = cfg.params["asset_cfg"]
+    assert asset_cfg.site_ids is not None, "foot_anchor requires foot site_names."
+    self._num_feet = len(asset_cfg.site_ids)
+    self.anchor_xy = torch.zeros(
+      (env.num_envs, self._num_feet, 2), device=env.device, dtype=torch.float32
+    )
+    self.has_anchor = torch.zeros(env.num_envs, device=env.device, dtype=torch.bool)
+
+  def __call__(
+    self,
+    env: ManagerBasedRlEnv,
+    command_name: str,
+    command_threshold: float = 0.1,
+    max_sq_dist: float = 0.25,
+    asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+  ) -> torch.Tensor:
+    asset: Entity = env.scene[asset_cfg.name]
+    command = env.command_manager.get_command(command_name)
+    assert command is not None
+    total_command = torch.norm(command[:, :2], dim=1) + torch.abs(command[:, 2])
+    standing = total_command < command_threshold  # [B] bool
+
+    foot_xy = asset.data.site_pos_w[:, asset_cfg.site_ids, :2]  # [B, F, 2]
+
+    # Release the anchor whenever the command becomes active again.
+    self.has_anchor = self.has_anchor & standing
+    # Latch on the transition INTO standing (standing this step, no anchor yet).
+    latch = standing & (~self.has_anchor)  # [B]
+    if latch.any():
+      self.anchor_xy[latch] = foot_xy[latch]
+      self.has_anchor[latch] = True
+
+    # Squared xy displacement from anchor, capped per foot, meaned over feet.
+    disp_sq = torch.sum(torch.square(foot_xy - self.anchor_xy), dim=-1)  # [B, F]
+    disp_sq = torch.clamp(disp_sq, max=max_sq_dist)
+    cost = torch.mean(disp_sq, dim=1)  # [B]
+    cost = cost * standing.float()  # post-latch every standing env holds an anchor
+
+    # Diagnostic: mean RMS foot drift (m) over currently-standing envs.
+    standing_f = standing.float()
+    n_standing = torch.clamp(standing_f.sum(), min=1.0)
+    mean_drift = (torch.sqrt(torch.clamp(cost, min=1e-12)) * standing_f).sum() / (
+      n_standing
+    )
+    env.extras["log"]["Metrics/foot_anchor_drift_m"] = mean_drift
+    return cost
+
+  def reset(self, env_ids: torch.Tensor) -> None:
+    self.has_anchor[env_ids] = False
+
+
 def soft_landing(
   env: ManagerBasedRlEnv,
   sensor_name: str,

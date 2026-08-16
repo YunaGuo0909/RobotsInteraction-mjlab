@@ -1,4 +1,4 @@
-"""Motion representation for the reactive generator (proposal sec. 6.2).
+"""Motion representation for the reactive generator.
 
 ==============================================================================
 DESIGN
@@ -146,7 +146,7 @@ def sixd_to_quat(r6: np.ndarray) -> np.ndarray:
 # --------------------------------------------------------------------------- #
 # qpos (26,) <-> feature (28,)
 # --------------------------------------------------------------------------- #
-# ROOT REPRESENTATION MODE (drift-fix lever, proposal sec. 6.2 notes)
+# ROOT REPRESENTATION MODE (drift-fix lever)
 # ---------------------------------------------------------------------------
 # "abs"  (v1): feature dims 0:3 = absolute root xyz minus a single shared window
 #              origin. Simple & invertible, but in ROLLING-HORIZON inference the

@@ -1,5 +1,5 @@
-"""Re-screen the bilateral-candidate pairs under the TRAINED multi-clip dual-H1
-tracker (phase A3b step 3).
+"""Re-screen the bilateral-candidate pairs under the trained multi-clip dual-H1
+tracker.
 
 Instantiates the multi-clip dual-H1 PLAY env once with the trained shared-weight
 policy, then for EACH candidate pair forces both agents to that clip (via the

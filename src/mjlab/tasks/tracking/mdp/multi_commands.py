@@ -1,7 +1,7 @@
-"""Multi-clip motion command for the dual-H1 tracker (phase A3b).
+"""Multi-clip motion command for the dual-H1 tracker.
 
 The stock ``MotionCommand`` loads ONE motion NPZ and every env tracks the same
-clip. For A3b we want ONE shared-weight dual-H1 policy that GENERALIZES across
+clip. We want ONE shared-weight dual-H1 policy that GENERALIZES across
 several bilaterally-feasible pairs, so each env must sample among MULTIPLE clips
 per episode -- and, crucially, the TWO agents must stay PAIRED (env i tracks
 clip k for agent A *and* agent B in the same episode, so their world-frame refs
@@ -155,7 +155,7 @@ class MultiMotionCommand(MotionCommand):
     self._ghost_model = None
     self._ghost_color = np.array(cfg.viz.ghost_color, dtype=np.float32)
 
-    # --- v18-A reference-noise injection (brain-like, TRAINING only). -----------
+    # --- Reference-noise injection (brain-like, TRAINING only). ---
     # Perturb the reference the policy CONDITIONS on with noise matched to the
     # measured VLA-brain residual spectrum (~0.7 rad/joint, temporally correlated:
     # the brain emits a fresh action chunk every ~5 control steps, so the residual
@@ -163,7 +163,7 @@ class MultiMotionCommand(MotionCommand):
     # noise SCALE in [0, 1] (uniform => the policy sees clean s~=0 AND fully-noisy
     # s~=1: a built-in curriculum). See the accessor overrides for WHERE the noise
     # enters (joint obs is obs-only; root pose enters obs+reward), and the module
-    # docstring / v18-A notes for the reasoning.
+    # docstring for the reasoning.
     self._rn_enabled = bool(getattr(cfg, "ref_noise_enabled", False))
     nj = self.motion.joint_pos.shape[-1]
     z1 = lambda k: torch.zeros(self.num_envs, k, device=self.device)  # noqa: E731
@@ -176,7 +176,7 @@ class MultiMotionCommand(MotionCommand):
     self._rn_root_euler_tgt = z1(3)
     self._rn_step = 0  # global control-step counter for block refresh
 
-  # --- v18-A reference-noise helpers. -----------------------------------------
+  # --- Reference-noise helpers. ---
   def _rn_draw_targets(self, env_ids: torch.Tensor) -> None:
     """Draw fresh per-block, symmetric-uniform noise targets for ``env_ids``.
 
@@ -219,12 +219,12 @@ class MultiMotionCommand(MotionCommand):
   def _clip_lengths(self) -> torch.Tensor:
     return self.motion.lengths[self.clip_idx]
 
-  # --- Observation-only command (v18-A: carries the joint reference noise). ---
+  # --- Observation-only command (carries the joint reference noise). ---
   @property
   def command(self) -> torch.Tensor:
     """Reference [joint_pos, joint_vel] the POLICY conditions on.
 
-    v18-A: the joint block carries the brain-like reference noise. This property
+    The joint block carries the brain-like reference noise. This property
     is read ONLY by the ``generated_commands`` observation term -- the clean
     ``joint_pos`` property (below) still feeds metrics + the tracking-quality
     termination + the RSI reset write, so the noise corrupts CONDITIONING without
@@ -416,7 +416,7 @@ class MultiMotionCommand(MotionCommand):
       env_ids, root_pos, root_ori, root_lin_vel, root_ang_vel, joint_pos, joint_vel
     )
 
-    # v18-A: (re)draw this episode's reference-noise scale + seed its first block.
+    # (Re)draw this episode's reference-noise scale + seed its first block.
     # NOTE: the reset WRITE above reads only the CLEAN joint_pos / pelvis-frame-0
     # accessors, so the robot is always initialised to the true reference pose;
     # the noise then only ever corrupts the running obs/reward stream below.
@@ -437,7 +437,7 @@ class MultiMotionCommand(MotionCommand):
     if wrap.numel() > 0:
       self._resample_command(wrap)
       self._env.sim.forward()
-    # v18-A: advance the reference noise BEFORE update_relative_body_poses so the
+    # Advance the reference noise BEFORE update_relative_body_poses so the
     # noised anchor propagates into this step's relative-body reward targets.
     # Piecewise-constant per ``ref_noise_block_steps`` (a fresh target every block,
     # matching the brain's chunk cadence) with a light per-step EMA so transitions
@@ -490,7 +490,7 @@ class MultiMotionCommandCfg(MotionCommandCfg):
   """RSI: sample a random within-clip start frame on resample (training). Set
   False for play/eval to force deterministic frame-0 starts."""
 
-  # --- v18-A reference-noise injection (TRAINING only; OFF for play/eval). -----
+  # --- Reference-noise injection (TRAINING only; OFF for play/eval). ---
   ref_noise_enabled: bool = False
   """Inject brain-like noise into the served reference (see MultiMotionCommand)."""
   ref_noise_joint_scale: float = 0.7

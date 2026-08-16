@@ -1,4 +1,4 @@
-"""P4: v15 headline demo videos + v14-vs-v15 comparison reel.
+"""v15 headline demo videos + v14-vs-v15 comparison reel.
 
 Rendering-only driver: reuses ``vla_deploy_v15.Brain`` / ``deploy_rollout`` for
 the actual physics + brain inference, and its world-view OffscreenRenderer
@@ -37,7 +37,7 @@ from mjlab.utils.torch import configure_torch_backends
 
 import mediapy as media  # noqa: E402 (ffmpeg PATH already wired by vla_deploy_v15 import)
 
-# Headline full brain-driven survivors + one near-miss, per P4 spec.
+# Headline full brain-driven survivors + one near-miss.
 HEADLINE_CLIPS = ("6376", "6428")
 NEAR_MISS_CLIP = "3587"
 NEAR_MISS_SEED = 0  # baseline json: brain_survived 70/75 @ seed0 (near-miss).
@@ -217,7 +217,7 @@ def _wrap(text: str, width: int = 60) -> list[str]:
   return textwrap.wrap(text, width=width)
 
 
-# Verbatim title-card texts per the P4 spec.
+# Title-card texts.
 TITLE_CARDS = [
   ["v15 VLA: pretrained-VLM intent bottleneck", "vs v14 ResNet18+BoW"],
   _wrap(

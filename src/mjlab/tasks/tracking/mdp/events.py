@@ -1,4 +1,4 @@
-"""Tracking-task event terms (v9 X2)."""
+"""Tracking-task event terms."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def annealed_root_assist_force(
   gravity: float = 9.81,
   log_key: str = "assist/alpha",
 ) -> None:
-  """Vertical "virtual root" anti-gravity assist with linear annealing (X2).
+  """Vertical "virtual root" anti-gravity assist with linear annealing.
 
   Applies a purely vertical world-frame force to the entity's root body (pelvis)
   every environment step via ``xfrc_applied`` (persists across the decimation

@@ -1,4 +1,4 @@
-"""P4: v15 demo videos + a v14-vs-v15 comparison reel with honest title cards.
+"""v15 demo videos + a v14-vs-v15 comparison reel with honest title cards.
 
 Rendering only -- reuses vla_deploy_v15.Brain / deploy_rollout for the actual
 physics + the brain, and vla_deploy_v15's world-view OffscreenRenderer path
@@ -42,8 +42,8 @@ MUJOCO_ROOT = Path("/home/gnotuyoug/Desktop/MUJOCO")
 OLD_VIDEO_DIR = MUJOCO_ROOT / "data" / "videos" / "vla"
 CHECKS_DIR = VIDEO_DIR / "checks"
 
-# (clip_id, human note) -- 6376/6428 are the headline full brain-driven
-# survivors (reproduced across 2 P3 reruns); 3587 is a labeled near-miss.
+# (clip_id, human note) -- 6376/6428 are the full brain-driven survivors;
+# 3587 is a labeled near-miss.
 DEMO_CLIPS = [
   ("6376", "FULL brain-driven survival (100/100)"),
   ("6428", "FULL brain-driven survival (127/127)"),
@@ -133,7 +133,6 @@ def build_reel(demo_results: list[dict]) -> Path:
     "+0.16 rad when vision is dropped -- reversed v14's -0.16)."
   ), 3.5)
 
-  # deploy: v15 headline -- first full brain-driven survivors.
   frames += make_card(["DEPLOY:", "v15 gives the FIRST fully-surviving",
                         "brain-driven rollouts (6376, 6428) -- v14 never did."], 3.0)
   for res in demo_results:
@@ -143,7 +142,6 @@ def build_reel(demo_results: list[dict]) -> Path:
     snippet = [_resize_to(f, REEL_SIZE) for f in snippet]
     frames += snippet
 
-  # near-miss.
   nm = next((r for r in demo_results if r["clip"] == "3587"), None)
   if nm is not None:
     frames += make_card(["NEAR-MISS: 3587", "scripted 75/75 -- brain reaches ~64-70/75"], 2.5)
@@ -181,7 +179,7 @@ def main() -> None:
     write_contact_sheet(clip_id, res["frames"])
     demo_results.append(res)
 
-  # (b) copy the 3 existing P3 intervention videos alongside the new demos.
+  # Copy the 3 existing intervention videos alongside the new demos.
   copied = []
   for cid in ("6971", "6376", "3390"):
     src = OLD_VIDEO_DIR / f"intervention_{cid}_freeze_ctrl_vs_perturbed.mp4"

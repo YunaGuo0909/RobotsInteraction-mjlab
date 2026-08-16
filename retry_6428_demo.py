@@ -1,11 +1,9 @@
 """Retry the 6428 brain-driven demo a few times; keep the best (fullest-survival) take.
 
-Diagnostic finding: 6428 brain-driven survival is NOT deterministic across
-separate process invocations at seed=0 (127/127 twice in P3 intervention
-reruns, 22/127 in the first P4 demo render) -- GPU/cuDNN nondeterminism
-compounds over a 100+-step closed loop. This script tries up to N attempts
-and reports every outcome honestly; it does not silently cherry-pick without
-disclosure.
+6428 brain-driven survival is not deterministic across separate process
+invocations at seed=0 (127/127 on some runs, 22/127 on others) -- GPU/cuDNN
+nondeterminism compounds over a 100+-step closed loop. This script tries up to
+N attempts and reports every outcome honestly.
 """
 
 from __future__ import annotations

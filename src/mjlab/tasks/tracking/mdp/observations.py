@@ -84,7 +84,7 @@ def motion_future_anchor_ori_b(
   return mat[..., :2].reshape(mat.shape[0], -1)
 
 
-# --- Partner-aware observations (v8 W1 reactive-coupling fix). ---
+# --- Partner-aware observations (reactive-coupling fix). ---
 # Each agent's policy previously saw ONLY its own proprioception + own reference,
 # so the two robots had zero reactive coupling (the "reaction" was an illusion of
 # two independently-tracked world-frame clips sharing an origin). These terms give

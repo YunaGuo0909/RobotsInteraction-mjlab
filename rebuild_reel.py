@@ -1,17 +1,9 @@
-"""Rebuild v14_vs_v15_reel.mp4 with CORRECTED, honest title cards.
-
-Finding that forced this rebuild: the first reel claimed BOTH 6376 and 6428
-as reproducible full brain-driven survivors. Human-check on the rendered
-footage (contact sheets) showed 6428 actually falls (~22/127) in every fresh
-render attempt (1 initial + 4 retries, 5/5 falls), even though it reached
-127/127 twice inside the P3 intervention.py / intervention-driven.py script
-contexts. This is a real (not cherry-picked) finding: brain-driven survival
-on 6428 is NOT robust to render context (closed-loop chaos / GPU kernel
-nondeterminism), so the reel must not claim it as a proven full-survivor.
-6376 (100/100, reproduced cleanly in this fresh render) remains solid.
+"""Rebuild v14_vs_v15_reel.mp4 with corrected title cards.
 
 Reads the already-rendered per-clip mp4s back from disk (no new GPU rollouts)
-and reassembles the reel.
+and reassembles the reel. Only 6376 (100/100) is treated as a clean full
+brain-driven survivor; 6428 is labelled non-robust (survives inside the
+analysis scripts but falls ~22/127 in fresh renders).
 """
 
 from __future__ import annotations
@@ -53,8 +45,6 @@ def main() -> None:
   snippet = f6376[:: max(1, len(f6376) // (2 * FPS))][: 3 * FPS]
   frames += [_resize_to(f, REEL_SIZE) for f in snippet]
 
-  # HONEST caveat card about 6428's non-reproducibility -- this is the
-  # human-check finding, not a cherry-picked omission.
   frames += make_card(_wrap(
     "CAVEAT: clip 6428 reached 127/127 TWICE inside the P3 analysis scripts, "
     "but fell (~22/127) in 5/5 fresh render attempts -- brain-driven survival "

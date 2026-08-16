@@ -38,9 +38,16 @@ def get_spec() -> mujoco.MjSpec:
 ##
 # Actuator config.
 ##
-# Joint armature is 0.1 for all joints in the source MJCF. PD gains are the
-# standard Unitree H1 whole-body gains. Effort limits mirror the Menagerie
-# motor ctrlranges (N*m).
+# Joint armature is 0.1 for all joints in the source MJCF. Effort limits mirror
+# the Menagerie motor ctrlranges (N*m).
+#
+# Damping is set for an overdamped second-order response (damping ratio
+# zeta ~= 2.0), following BeyondMimic's PD design (whole_body_tracking g1.py:
+# Kd = 2*zeta*armature*omega_n, omega_n=sqrt(Kp/I)). With armature I=0.1:
+# Kp=200 -> omega_n=44.7 -> Kd=2*2*0.1*44.7~=18; Kp=40 -> omega_n=20 ->
+# Kd=2*2*0.1*20=8. The stock Unitree gains left the ankle and arm joints
+# underdamped (zeta=0.5 at Kp=40/Kd=2). Kp is unchanged so the per-joint action
+# scale (0.25*effort/stiffness) is unaffected.
 
 # Hips (yaw/roll/pitch): large 7520-class motors.
 H1_ACTUATOR_LEG = BuiltinPositionActuatorCfg(
@@ -50,7 +57,7 @@ H1_ACTUATOR_LEG = BuiltinPositionActuatorCfg(
     ".*_hip_pitch",
   ),
   stiffness=200.0,
-  damping=10.0,
+  damping=18.0,
   effort_limit=200.0,
   armature=0.1,
 )
@@ -58,7 +65,7 @@ H1_ACTUATOR_LEG = BuiltinPositionActuatorCfg(
 H1_ACTUATOR_KNEE = BuiltinPositionActuatorCfg(
   target_names_expr=(".*_knee",),
   stiffness=200.0,
-  damping=10.0,
+  damping=18.0,
   effort_limit=300.0,
   armature=0.1,
 )
@@ -66,7 +73,7 @@ H1_ACTUATOR_KNEE = BuiltinPositionActuatorCfg(
 H1_ACTUATOR_ANKLE = BuiltinPositionActuatorCfg(
   target_names_expr=(".*_ankle",),
   stiffness=40.0,
-  damping=2.0,
+  damping=8.0,
   effort_limit=40.0,
   armature=0.1,
 )
@@ -74,7 +81,7 @@ H1_ACTUATOR_ANKLE = BuiltinPositionActuatorCfg(
 H1_ACTUATOR_TORSO = BuiltinPositionActuatorCfg(
   target_names_expr=("torso",),
   stiffness=200.0,
-  damping=10.0,
+  damping=18.0,
   effort_limit=200.0,
   armature=0.1,
 )
@@ -86,7 +93,7 @@ H1_ACTUATOR_ARM = BuiltinPositionActuatorCfg(
     ".*_elbow",
   ),
   stiffness=40.0,
-  damping=2.0,
+  damping=8.0,
   effort_limit=40.0,
   armature=0.1,
 )
@@ -94,7 +101,7 @@ H1_ACTUATOR_ARM = BuiltinPositionActuatorCfg(
 H1_ACTUATOR_SHOULDER_YAW = BuiltinPositionActuatorCfg(
   target_names_expr=(".*_shoulder_yaw",),
   stiffness=40.0,
-  damping=2.0,
+  damping=8.0,
   effort_limit=18.0,
   armature=0.1,
 )

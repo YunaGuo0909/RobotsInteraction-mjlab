@@ -1,4 +1,4 @@
-"""Reactive motion generator (proposal sec. 6.2): MDM-style conditional diffusion.
+"""Reactive motion generator: MDM-style conditional diffusion.
 
 Architecture (Motion Diffusion Model, Tevet et al. 2022, adapted to reaction):
   * The model denoises the REACTOR future x^R_{t:t+H} (H frames, FEAT_DIM each).

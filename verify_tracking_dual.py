@@ -5,7 +5,7 @@ NPZs (agent A = ``motion`` <- qpos_p1, agent B = ``motion_b`` <- qpos_p2), recor
 BOTH agents' reference vs. robot pelvis-z every control step, renders an offscreen
 frame strip showing both robots, and reports per-agent survival + pelvis-z banding.
 
-Success (phase A3a) = BOTH robots stay UPRIGHT ON THE GROUND (pelvis-z banded, no
+Success = BOTH robots stay UPRIGHT ON THE GROUND (pelvis-z banded, no
 collapse below 0.5 m, no fly above ref+0.4 m) and the episode does not terminate
 early. This is the honest dyadic-feasibility gate: a robot that flies/falls
 terminates and is reported as NOT standing.

@@ -196,7 +196,7 @@ def foot_contact_phase_match(
 ) -> torch.Tensor:
   """Reward agreement between the SIM and REFERENCE foot-contact (stance) state.
 
-  v8 W1 naturalness term. Floaty / out-of-phase stepping is the #1 "not human"
+  Naturalness term. Floaty / out-of-phase stepping is the #1 "not human"
   tell: the tracker can hit joint targets while its feet lift and plant at the
   wrong times relative to the reference. This rewards matching WHEN each foot is
   in stance, using the dataset-QA stance rule symmetrically for sim and ref:
@@ -231,7 +231,7 @@ def motion_pelvis_height_error_exp(
 ) -> torch.Tensor:
   """Track the pelvis WORLD HEIGHT (posture backbone) with a sharp exp kernel.
 
-  v12 anti-crouch term. The per-body ``body_pos`` reward mixes all tracked bodies
+  Anti-crouch term. The per-body ``body_pos`` reward mixes all tracked bodies
   and lets the policy buy stability by lowering the pelvis + bending knees while
   its xy body positions stay on-reference. This term makes crouching directly
   expensive: an exp kernel on the squared pelvis-height error with a small ``std``
@@ -248,6 +248,164 @@ def motion_pelvis_height_error_exp(
   ref_z = command.body_pos_w[:, idx, 2]
   error = torch.square(sim_z - ref_z)
   return torch.exp(-error / std**2)
+
+
+def motion_root_lin_vel_xy_error_exp(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  std: float,
+  root_body_name: str = "pelvis",
+) -> torch.Tensor:
+  """Track the REFERENCE root HORIZONTAL (xy) linear velocity with an exp kernel.
+
+  Step term (the most important "won't step" lever). The existing
+  ``motion_body_lin_vel`` split term buries the root's horizontal velocity in a
+  loose (std x1.3), whole-lower-body mean that also mixes the vertical channel, so
+  translating toward the partner is barely rewarded and standing in place is a fine
+  local optimum. This term isolates the root's world-frame xy velocity (pelvis =
+  the floating base, index-0 tracked body) with a sharp kernel, directly rewarding
+  the robot for matching the reference's forward/lateral travel -- i.e. for actually
+  stepping toward the partner instead of hopping in place. On near-static clips the
+  reference xy velocity is ~0 so the term simply rewards holding still (harmless);
+  it only creates translation pressure on clips that genuinely travel.
+
+  Reads sim (``robot_body_lin_vel_w``) and reference (``body_lin_vel_w``) at the
+  root body, both indexed in ``cfg.body_names`` order (pelvis is first) and both in
+  the world frame, so the comparison is convention-consistent (same as the other
+  body-velocity terms).
+  """
+  command = cast(MotionCommand, env.command_manager.get_term(command_name))
+  idx = command.cfg.body_names.index(root_body_name)
+  ref_vxy = command.body_lin_vel_w[:, idx, :2]
+  sim_vxy = command.robot_body_lin_vel_w[:, idx, :2]
+  error = torch.sum(torch.square(ref_vxy - sim_vxy), dim=-1)
+  return torch.exp(-error / std**2)
+
+
+def _ref_stance_swing(
+  command: MotionCommand,
+  ankle_body_names: tuple[str, ...],
+  height_threshold: float,
+  vz_threshold: float,
+) -> tuple[list[int], torch.Tensor]:
+  """Reference per-foot stance mask (dataset-QA rule) + the ankle body indexes.
+
+  ``stance := (ref_ankle_z < height_threshold) AND (|ref_ankle_v_z| < vz_threshold)``
+  computed from the REFERENCE ankle world height + vertical speed, matching
+  :func:`foot_contact_phase_match`. Returns ``(idx, stance_mask[B, F])``.
+  """
+  idx = [command.cfg.body_names.index(n) for n in ankle_body_names]
+  ref_z = command.body_pos_w[:, idx, 2]
+  ref_vz = command.body_lin_vel_w[:, idx, 2].abs()
+  ref_stance = (ref_z < height_threshold) & (ref_vz < vz_threshold)
+  return idx, ref_stance
+
+
+def foot_swing_clearance_error_exp(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  ankle_body_names: tuple[str, ...] = ("left_ankle_link", "right_ankle_link"),
+  std: float = 0.10,
+  height_threshold: float = 0.15,
+  vz_threshold: float = 0.30,
+) -> torch.Tensor:
+  """Reward the SWING foot tracking the REFERENCE foot height while it is airborne.
+
+  Step term. ``foot_contact_phase_match`` rewards agreeing on WHEN each
+  foot is in stance, but says nothing about HOW HIGH the swing foot lifts -- a
+  policy can satisfy phase agreement with a tiny shuffle / hop-in-place. This term
+  rewards the sim swing-foot height matching the reference swing-foot height, so
+  reproducing a real leg swing (lift the foot to the reference clearance, then
+  place it) beats a low shuffle. Active ONLY on feet the REFERENCE marks as SWING
+  (the complement of the stance rule); frames with no swing foot (double support)
+  return a neutral 1.0 so this never fights standing.
+
+  Per-foot reward is ``exp(-(sim_z - ref_z)^2 / std^2)`` averaged over the swing
+  feet. ``std`` ~ 0.10 m so a ~10 cm clearance miss halves the reward.
+  """
+  command = cast(MotionCommand, env.command_manager.get_term(command_name))
+  idx, ref_stance = _ref_stance_swing(
+    command, ankle_body_names, height_threshold, vz_threshold
+  )
+  ref_swing = (~ref_stance).float()  # [B, F]
+  sim_z = command.robot_body_pos_w[:, idx, 2]
+  ref_z = command.body_pos_w[:, idx, 2]
+  per_foot = torch.exp(-torch.square(sim_z - ref_z) / std**2)  # [B, F]
+  w = ref_swing.sum(dim=-1)
+  r = (ref_swing * per_foot).sum(dim=-1)
+  return torch.where(w > 0, r / w.clamp(min=1.0), torch.ones_like(r))
+
+
+def foot_slip_cost(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  ankle_body_names: tuple[str, ...] = ("left_ankle_link", "right_ankle_link"),
+  height_threshold: float = 0.15,
+  vz_threshold: float = 0.30,
+  speed_clip: float = 1.0,
+) -> torch.Tensor:
+  """Penalize horizontal SLIP of a foot the REFERENCE marks as PLANTED (no-skate).
+
+  Step term. A planted (stance) foot should be static on the ground; a foot
+  that slides while "planted" is the classic skating artifact and also means the
+  robot is not really pushing off to step. This returns the mean horizontal speed
+  (m/s, clipped at ``speed_clip`` so a fall spike cannot dominate) of the sim ankle
+  bodies over the feet the REFERENCE marks as stance; frames with no stance foot
+  return 0. Used with a NEGATIVE weight so a well-planted foot (~<0.05 m/s) is
+  nearly free while a skating foot (~0.3-1.0 m/s) is penalized.
+  """
+  command = cast(MotionCommand, env.command_manager.get_term(command_name))
+  idx, ref_stance = _ref_stance_swing(
+    command, ankle_body_names, height_threshold, vz_threshold
+  )
+  mask = ref_stance.float()  # [B, F]
+  speed = torch.norm(command.robot_body_lin_vel_w[:, idx, :2], dim=-1).clamp(
+    max=speed_clip
+  )  # [B, F]
+  w = mask.sum(dim=-1)
+  cost = (mask * speed).sum(dim=-1)
+  return torch.where(w > 0, cost / w.clamp(min=1.0), torch.zeros_like(cost))
+
+
+def foot_placement_error_exp(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  ankle_body_names: tuple[str, ...] = ("left_ankle_link", "right_ankle_link"),
+  root_body_name: str = "pelvis",
+  std: float = 0.15,
+  height_threshold: float = 0.15,
+  vz_threshold: float = 0.30,
+) -> torch.Tensor:
+  """Reward a PLANTED foot landing at the REFERENCE placement (relative to root).
+
+  Step term (the "land near the reference landing point" half of the no-skate
+  term). Measures each stance foot's HORIZONTAL position RELATIVE TO the robot's own
+  root (pelvis), sim vs reference: ``(foot_xy - root_xy)``. Using the root-relative
+  offset (not absolute world xy) isolates stride geometry / where the foot is placed
+  under the body from any residual root-position tracking error, so it rewards the
+  correct step length + stance width rather than double-counting root tracking.
+  Active only on REFERENCE-stance feet; neutral 1.0 when no foot is planted.
+
+  Per-foot reward ``exp(-||sim_rel - ref_rel||^2 / std^2)`` averaged over stance
+  feet; ``std`` ~ 0.15 m.
+  """
+  command = cast(MotionCommand, env.command_manager.get_term(command_name))
+  idx, ref_stance = _ref_stance_swing(
+    command, ankle_body_names, height_threshold, vz_threshold
+  )
+  ridx = command.cfg.body_names.index(root_body_name)
+  ref_rel = command.body_pos_w[:, idx, :2] - command.body_pos_w[:, ridx, None, :2]
+  sim_rel = (
+    command.robot_body_pos_w[:, idx, :2]
+    - command.robot_body_pos_w[:, ridx, None, :2]
+  )
+  per_foot = torch.exp(
+    -torch.sum(torch.square(sim_rel - ref_rel), dim=-1) / std**2
+  )  # [B, F]
+  mask = ref_stance.float()
+  w = mask.sum(dim=-1)
+  r = (mask * per_foot).sum(dim=-1)
+  return torch.where(w > 0, r / w.clamp(min=1.0), torch.ones_like(r))
 
 
 def self_collision_cost(

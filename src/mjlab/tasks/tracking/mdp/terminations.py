@@ -106,7 +106,7 @@ def bad_joint_pos_tracking(
   so a brief posture excursion is forgiven but a sustained one resets the episode.
   The cfg omits this term entirely in play/eval, so eval semantics are unchanged.
 
-  ``joint_names`` (v9 X1) restricts the error average to a joint subset. The
+  ``joint_names`` restricts the error average to a joint subset. The
   quality band is applied to the UPPER-BODY joints only (arms + torso, where
   interaction reads), so the legs may deviate to keep balance without killing the
   episode. Names are matched (regex) against the robot's actuated joints,

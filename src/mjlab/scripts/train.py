@@ -79,7 +79,7 @@ def run_train(task_id: str, cfg: TrainConfig, log_dir: Path) -> None:
     motion_cmd = cfg.env.commands["motion"]
     assert isinstance(motion_cmd, MotionCommandCfg)
 
-    # Multi-clip tracker (A3b): clips are baked into the cfg's motion_files list,
+    # Multi-clip tracker: clips are baked into the cfg's motion_files list,
     # not a single motion_file. Skip the single-file / registry requirement.
     if getattr(motion_cmd, "motion_files", ()):
       print(f"[INFO] Multi-clip tracking: {len(motion_cmd.motion_files)} clips")

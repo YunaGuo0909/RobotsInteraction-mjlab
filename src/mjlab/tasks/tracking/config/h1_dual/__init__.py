@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 from mjlab.tasks.registry import register_mjlab_task
@@ -30,20 +31,22 @@ register_mjlab_task(
 )
 
 
-# ---- Multi-clip dual tracker (phase A3b / v3) ----
+# ---- Multi-clip dual tracker ----
 # Bake the paired-clip NPZs into the env cfg so no per-clip CLI motion-file is
-# needed. Clip ORDER defines clip_idx -> clip name and the per-pair re-screen
-# relies on that order.
-#
-# v5: prefer the curated set with preference chain train_set_v5.json >
-# train_set_v3.json > scenario_set_bilateral.json (first that exists wins). All
-# are read the same way (a list of clip-name stems intersected with the dual NPZs
-# on disk), so the "Mjlab-Tracking-Flat-Unitree-H1-Dual-Multi" semantics are
-# unchanged.
+# needed. Clip order defines clip_idx -> clip name and the per-pair re-screen
+# relies on that order. The curated set is chosen by a preference chain over the
+# train_set_*.json files (first that exists wins); all are read the same way (a
+# list of clip-name stems intersected with the dual NPZs on disk), so the
+# "Mjlab-Tracking-Flat-Unitree-H1-Dual-Multi" semantics are unchanged.
 _REPO_ROOT = Path(__file__).resolve().parents[6]  # .../MUJOCO/mjlab
 _MUJOCO_ROOT = _REPO_ROOT.parent  # .../MUJOCO
-_DUAL_NPZ_DIR = _MUJOCO_ROOT / "mjlab_motions" / "dual_npz"
+_DUAL_NPZ_DIR = Path(
+  os.environ.get("MJLAB_DUAL_NPZ_DIR", _MUJOCO_ROOT / "mjlab_motions" / "dual_npz")
+)
 _CLOSEDLOOP = _MUJOCO_ROOT / "robot_project" / "dyadic" / "closedloop"
+# Inter-X tier1 screen set (2334 clips). Preferred when present so
+# MULTI_CLIP_NAMES enumerates the Inter-X pool for the feasibility screen.
+_TRAIN_SET_INTERX = _CLOSEDLOOP / "interx_screen.json"
 _TRAIN_SET_FINETUNE = _CLOSEDLOOP / "train_set_finetune.json"
 _TRAIN_SET_V16 = _CLOSEDLOOP / "train_set_v16_candidates.json"
 _TRAIN_SET_V13 = _CLOSEDLOOP / "train_set_v13_candidates.json"
@@ -71,11 +74,18 @@ def _clip_names_from_json(path: Path) -> list[str]:
 
 
 def _multi_clip_lists():
-  # v6: prefer train_set_v6.json > v5 > v3 > scenario_set_bilateral.json.
+  # Optional override: MJLAB_MULTI_CLIP_JSON lets a caller (e.g. the v20 deploy)
+  # load a SMALL clip subset into the Multi task instead of the full screen pool,
+  # so env builds are fast and avoid moving a multi-GB motion tensor onto a
+  # driver-mismatched GPU. Unset -> unchanged default behavior.
+  _override = os.environ.get("MJLAB_MULTI_CLIP_JSON")
+  # Prefer train_set_v6.json > v5 > v3 > scenario_set_bilateral.json.
   src = next(
     (
       p
       for p in (
+        *([Path(_override)] if _override else []),
+        _TRAIN_SET_INTERX,
         _TRAIN_SET_FINETUNE,
         _TRAIN_SET_V16,
         _TRAIN_SET_V13,
@@ -115,8 +125,8 @@ register_mjlab_task(
 )
 
 
-# ---- v18-A noise-robust cerebellum (reference-noise injection) ----
-# SAME 300-clip v16 library + SAME PPO recipe as the plain -Dual-Multi task; the
+# ---- Noise-robust cerebellum (reference-noise injection) ----
+# Same 300-clip v16 library + same PPO recipe as the plain -Dual-Multi task; the
 # only change is brain-like reference-noise injection during training (play/eval
 # clean). Registered as a separate task so the v16 tracker + its task stay
 # reproducible and the old-vs-new robustness eval can load both checkpoints into
@@ -147,7 +157,7 @@ register_mjlab_task(
 )
 
 # Distillation: ONE env exposes both the deployable student obs ('actor' group,
-# v10 368-dim) and the privileged teacher obs ('teacher' group). rsl_rl's
+# 368-dim) and the privileged teacher obs ('teacher' group). rsl_rl's
 # Distillation behavior-clones the teacher checkpoint into the student.
 register_mjlab_task(
   task_id="Mjlab-Tracking-Flat-Unitree-H1-Dual-Multi-Distill",

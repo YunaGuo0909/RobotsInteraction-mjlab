@@ -1,4 +1,4 @@
-"""A3c: VALID closed-loop dyadic ablation on the mjlab dual-H1 tracker.
+"""Closed-loop dyadic ablation on the mjlab dual-H1 tracker.
 
 3-arm ablation on the TRUE feasible set (scenario_set_mjlab_feasible.json), run
 through the SAME driver on Mjlab-Tracking-Flat-Unitree-H1-Dual (multi-clip

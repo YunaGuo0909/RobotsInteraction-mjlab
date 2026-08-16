@@ -1,4 +1,4 @@
-"""v8 W2 risk-head training (proposal sec. 6.5 Stage A).
+"""Risk-head training.
 
 Loads the raw per-step rollout log from wm_collect_rollouts.py, constructs
 windowed training examples with outcome labels (fall-within-{10,25,50},

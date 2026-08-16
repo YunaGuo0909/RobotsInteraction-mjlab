@@ -1,7 +1,7 @@
-"""V14-A: offline multimodal expert-demonstration collector for the VLA brain.
+"""Offline multimodal expert-demonstration collector for the VLA brain.
 
-Drives the CURRENT-BEST dual-H1 tracking policy (checkpoint = a CLI arg, since
-v13 may supersede v12) through curated clips exactly like
+Drives the CURRENT-BEST dual-H1 tracking policy (checkpoint = a CLI arg)
+through curated clips exactly like
 ``render_dyadic_montage_v10.rollout_pair`` and records, at 10Hz (every 5th
 50Hz control step), for EACH agent as "ego":
   (a) egocentric head/torso camera RGB (224x224, forward-facing, ~90deg fovy);
@@ -32,8 +32,7 @@ Run (smoke test, 1 env, 2 clips):
   MUJOCO_GL=egl uv run python vla_collect.py smoke-test \
     --checkpoint-file logs/rsl_rl/h1_dual_tracking/2026-07-15_17-20-23/model_15999.pt
 
-Full collection (later, once the GPU is free -- see arithmetic in
-``report_storage_estimate()``):
+Full collection (see arithmetic in ``report_storage_estimate()``):
   MUJOCO_GL=egl uv run python vla_collect.py collect \
     --checkpoint-file <ckpt> \
     --clips-file ../robot_project/dyadic/closedloop/train_set_v13_candidates.json \
@@ -98,7 +97,7 @@ FOVY = 90.0
 # sits at head height, slightly forward (matches the helmet geom).
 EGO_CAM_POS = (0.05, 0.0, 0.66)
 # xyaxes = (local X axis, local Y axis) expressed in the parent (torso_link)
-# frame. Verified numerically (see V14-A results) with an isolated MjSpec:
+# frame. Verified numerically with an isolated MjSpec:
 # xyaxes=(0,-1,0, 0,0,1) makes the camera's forward (-Z_cam) point along
 # body +X and its up (+Y_cam) point along body +Z -- i.e. forward-facing,
 # upright, matching the H1's own +X-forward / +Z-up convention.
@@ -497,7 +496,7 @@ def collect(
   task_id: str = "Mjlab-Tracking-Flat-Unitree-H1-Dual",
   device: str | None = None,
 ) -> None:
-  """Full collection run (NOT run in this smoke pass -- GPU busy with v13)."""
+  """Full collection run."""
   configure_torch_backends()
   device = device or ("cuda:0" if torch.cuda.is_available() else "cpu")
   captions = build_caption_map()

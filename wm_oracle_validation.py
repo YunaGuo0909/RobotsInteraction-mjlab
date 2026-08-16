@@ -1,4 +1,4 @@
-"""v8 W2 MONEY EXPERIMENT: learned risk head vs privileged sim oracle.
+"""Learned risk head vs privileged sim oracle.
 
 At ~decision points on HELD-OUT clips, sample K=6 reactor candidates, rank them
 by (a) the sim oracle (fork the MJX state, roll each H=25 steps under the tracker,

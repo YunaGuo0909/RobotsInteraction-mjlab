@@ -1,6 +1,6 @@
-"""Y1 (v10 prep): verify the arm-span-mismatch hypothesis via contact forces.
+"""Verify the arm-span-mismatch hypothesis via contact forces.
 
-Hypothesis (user-supplied, PROCESS_RECORD.md "v10 prep"): GMR-retargeted
+Hypothesis: GMR-retargeted
 close-range interaction clips are geometrically too tight for the H1's shorter
 arm span than the human source, so MuJoCo's contact solver produces
 cross-robot contact-FORCE SPIKES that knock the robots over. This script rolls
@@ -61,7 +61,7 @@ FPS = 50
 # Fell-in-v8-screen interaction clips (rejected_fell in dyadic_montage_v8's
 # montage_summary.json) intersected with the 22 human-gate-APPROVED clips of
 # train_set_v7.json -- the geometrically-tight, high-interaction clips the
-# hypothesis is about. Computed, not hand-picked (see PROCESS_RECORD.md Y1).
+# hypothesis is about. Computed, not hand-picked.
 FELL_INTERACTION_CLIPS = [
   "1904", "2012", "2645", "2879", "2990", "3391",
   "4461", "4876", "5003", "5908", "6499", "7260",

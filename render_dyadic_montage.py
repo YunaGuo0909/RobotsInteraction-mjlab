@@ -170,7 +170,6 @@ def main(
   results = {}
   clip_frames = {}
   for cid in ROBUST:
-    print(f"\n===== rendering pair {cid} =====")
     frames, info = rollout_pair(cid, checkpoint_file, task_id, device)
     print(json.dumps(info))
     results[cid] = info
